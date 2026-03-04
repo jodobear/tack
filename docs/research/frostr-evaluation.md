@@ -93,7 +93,68 @@ For AI agents or automated systems, a threshold model where the agent holds one 
 
 ---
 
-## 4. What FROSTR Does NOT Solve
+## 4. FROSTR as a Delegation and Revocation Layer
+
+Beyond basic custody resilience, FROSTR's threshold model enables a class of use cases that sit between "custody" and "rotation" — **delegated access with deterministic revocation**. These use cases are not addressed by any NIP-41 proposal and represent a genuine capability gap in the Nostr ecosystem.
+
+### 4.1 Agent Delegation
+
+**Scenario**: A user wants an AI agent, bot, or automation to post Nostr events on their behalf. The agent should be able to sign independently (without requiring human co-signing for every event), but the user must be able to revoke the agent's access instantly if it is compromised or misbehaves.
+
+**How FROST enables this**: In a 2-of-2 FROST setup, the agent cannot sign alone — every event requires human co-signing. This is secure but impractical for autonomous agents. A more flexible model:
+
+- **Option A: t-of-n with agent minority.** In a 2-of-3 setup, give the agent one share and the user two shares (on different devices). The agent needs one human device to co-sign. Revocation = stop co-signing. Limitation: still requires real-time human involvement.
+- **Option B: Delegated sub-key (not pure FROST).** Issue the agent a separate signing capability (akin to #1032's sub-keys or a NIP-46 delegation) that the master key can revoke by publishing a revocation event. The agent signs independently until revoked. This is outside FROST's scope but uses the same threshold group to manage the master key that authorizes/revokes sub-keys.
+- **Option C: Time-bounded shares.** Conceptually, issue shares that the agent knows are valid only within a refresh period. After share refresh, the agent's old share is useless. This requires automated share refresh — not yet implemented in FROSTR.
+
+**Key insight**: The revocation primitive is what is missing. FROST provides the custody model (no single point of failure), but there is no protocol-level mechanism to say "this share/delegation is revoked." The agent can continue to attempt signing if it has cached valid share material. True revocation requires either (a) the other participants refusing to co-sign, or (b) a protocol-level revocation event that signers and relays respect.
+
+### 4.2 Organizational Access Control
+
+**Scenario**: An organization (company, project, community) operates a shared npub. An intern is given posting access. When the intern's engagement ends, the org must be able to revoke access without changing the nsec (which all other members also use) and without trusting the intern to delete their credentials.
+
+**How FROST enables this**: In a t-of-n FROST group, adding the intern as a participant and later removing them maps directly to Dynamic-FROST's group membership change (Cimatti et al. 2025). The flow:
+
+1. **Onboarding**: Perform a share redistribution to include the intern as participant n+1. The threshold t may or may not change.
+2. **Active period**: The intern co-signs events with other org members. In a t-of-(n+1) setup where t < n+1, the intern can participate but cannot sign alone.
+3. **Offboarding**: Perform another share redistribution to exclude the intern. The intern's old shares are cryptographically useless against the new polynomial. The npub is unchanged. No nsec was ever exposed to the intern.
+
+**Reality check**: This is the Dynamic-FROST scenario, which has NO implementation anywhere. The simpler fallback:
+
+- Use a t-of-n FROST group where the intern holds one share.
+- Revocation = share refresh excluding the departing member (redistribute among remaining members only).
+- Requires all remaining members to participate in the refresh.
+- The npub is preserved. The intern's share is dead. No key material was ever individually sufficient.
+
+Even without Dynamic-FROST, basic share refresh among remaining members after removing one participant achieves deterministic revocation. But basic share refresh is also not implemented in FROSTR.
+
+### 4.3 Gap Analysis: What Is Needed
+
+| Capability | Available today | What is needed |
+|---|---|---|
+| Threshold co-signing | Yes (bifrost v2.0.2) | Nothing — works now |
+| Agent delegation (co-signed) | Possible with manual coordination | Automated co-signing workflow |
+| Agent delegation (autonomous) | No | Sub-key/delegation protocol with revocation events |
+| Share refresh (same group) | No | Implementation of Herzberg et al. 1995 in bifrost |
+| Member addition/removal | No | Dynamic-FROST implementation |
+| Revocation event | No | Protocol-level revocation kind that signers/relays respect |
+| Time-bounded delegation | No | Share refresh + automated scheduling |
+
+**Implication for Krousl**: The delegation/revocation use cases are real and unserved. They occupy a space between FROSTR (custody) and NIP-41 (full key rotation). Krousl's protocol design should at minimum define the revocation event kind that could be used by both FROST-based and non-FROST-based delegation schemes. This is a "shared language" opportunity — the revocation mechanism should work regardless of whether the underlying custody is single-key, NIP-46, or FROST.
+
+---
+
+## 5. What FROSTR Does NOT Solve
+
+### Same-npub recovery: when it works and when it doesn't
+
+The question "can I recover my key and keep the same npub?" has a precise answer that depends on the type of compromise:
+
+**Partial compromise (< t shares breached in FROST)**: YES. Share refresh generates new shares for the same secret s. The compromised shares become useless. Public key P = sG is unchanged. The npub is preserved. This is the unique value proposition of threshold custody — it is the only mechanism in the Nostr ecosystem that enables same-npub recovery.
+
+**Full compromise (attacker has s)**: NO. On secp256k1, the group order is prime, so for any public key P there is exactly one scalar s where P = sG. If the attacker knows s, no cryptographic operation can produce a different s' that maps to the same P. The only option is migration to a new key — which changes the npub.
+
+This means FROST threshold custody is not just a "nice to have" prevention layer — it is the ONLY path to same-npub recovery after compromise. For users who set up a FROST group, partial compromise is recoverable without identity disruption. For users on single-key setups, any compromise is full compromise, and the npub is lost.
 
 ### Share refresh is not key rotation
 
@@ -146,7 +207,7 @@ The PR has minimal discussion: one question from arthurfranca about NIP-04/44 sh
 
 ---
 
-## 5. Implementation Reality
+## 6. Implementation Reality
 
 ### Repository inventory
 
@@ -217,7 +278,7 @@ However, every feature relevant to key rotation (share refresh, dynamic membersh
 
 ---
 
-## 6. Dynamic-FROST Relevance
+## 7. Dynamic-FROST Relevance
 
 Cimatti et al. (2025, eprint 2024/896) describe Dynamic-FROST, combining FROST with CHURP (a dynamic proactive secret sharing scheme). It supports:
 
@@ -243,7 +304,7 @@ Dynamic-FROST is relevant as a theoretical ceiling: it shows what is cryptograph
 
 ---
 
-## 7. Complementarity with NIP-41
+## 8. Complementarity with NIP-41
 
 ### Layer model
 
@@ -284,11 +345,15 @@ The interaction is loose, not tight. Specifically:
 
 5. **Neither requires the other.** A single-key user can use NIP-41 without FROSTR. A FROSTR user can operate without NIP-41 (accepting the risk that full compromise has no recovery path). The strongest posture uses both, but neither is a prerequisite for the other.
 
-This orthogonality is a design feature. **The key rotation protocol (Krousl's output) should not depend on FROSTR, and FROSTR should not be required for key rotation.**
+6. **Delegation/revocation is a shared concern.** Both FROSTR and NIP-41 need a "revocation event" concept — FROSTR for revoking a participant's signing access (agent compromised, intern departing), NIP-41 for revoking a delegated key or signaling that a previous key is no longer valid. A common revocation event kind could serve both use cases (see Section 4).
+
+7. **FROST enables same-npub recovery for partial compromise.** This is FROSTR's unique contribution to the key rotation problem space. After partial compromise (< t shares), share refresh preserves the npub — something no NIP-41 proposal can offer. After full compromise, NIP-41 migration is the only option. The two mechanisms cover complementary failure modes along the compromise severity spectrum.
+
+This orthogonality is a design feature. **The key rotation protocol (Krousl's output) should not depend on FROSTR, and FROSTR should not be required for key rotation.** However, the protocol should define shared primitives (migration events, revocation events) that work for both FROST-based and single-key setups.
 
 ---
 
-## 8. Recommendation
+## 9. Recommendation
 
 ### Should Krousl incorporate FROSTR?
 
@@ -312,9 +377,13 @@ This orthogonality is a design feature. **The key rotation protocol (Krousl's ou
 
 3. **Mention FROSTR in the design document as Layer 1.** The Krousl architecture should articulate the two-layer model (prevention via threshold custody + recovery via key migration). This frames the problem correctly and positions Krousl as the recovery layer, not the only layer.
 
-4. **Do not block on FROSTR milestones.** The key rotation problem is urgent: five NIP-41 proposals exist, none have been built. FROSTR's roadmap features (share refresh, NIP-46 bridge, security audit) are independent tracks with independent timelines. Krousl should ship key rotation on its own schedule.
+4. **Define a common revocation event kind.** Delegation/revocation is a cross-cutting concern shared by FROSTR (revoking agent shares, removing org members) and NIP-41 (revoking delegated keys). A single revocation primitive in the shared protocol language would serve both. This is a concrete "shared language" opportunity identified in the analysis.
 
-5. **Monitor share refresh.** If FROSTR ships share refresh, revisit whether it changes the design calculus for proactive rotation scenarios. Today, it does not.
+5. **Do not block on FROSTR milestones.** The key rotation problem is urgent: five NIP-41 proposals exist, none have been built. FROSTR's roadmap features (share refresh, NIP-46 bridge, security audit) are independent tracks with independent timelines. Krousl should ship key rotation on its own schedule.
+
+6. **Acknowledge same-npub recovery as FROST's unique contribution.** The design document should clearly articulate that FROST threshold custody is the only mechanism enabling same-npub recovery after partial compromise. This strengthens the case for complementarity and may influence users' custody decisions.
+
+7. **Monitor share refresh.** If FROSTR ships share refresh, revisit whether it changes the design calculus for proactive rotation scenarios. Today, it does not.
 
 ### Bottom line
 

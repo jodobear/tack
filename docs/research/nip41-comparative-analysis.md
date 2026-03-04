@@ -274,7 +274,29 @@ The most significant convergence happened in #1032 and #1056 comments:
 
 5. **Cross-key event continuity**: All proposals acknowledge that old events stay on relays under the old key and clients must stitch history. None specify how this stitching works in practice (search, threading, reaction graphs, encrypted DMs).
 
-### 6.5 Is a "Shared Language" Feasible?
+6. **Delegated access with revocation**: A user may want to grant posting access to an agent (AI, bot, automation) or an organizational member (intern, employee) while retaining the ability to revoke that access deterministically. This is not key "rotation" per se — it is key delegation with a revocation primitive. Use cases:
+   - **Agent delegation**: "I want my AI agent to post on my behalf. If the agent is compromised, I revoke its access without changing my npub."
+   - **Org member access**: "The org gives an intern posting access to the org's npub. When the intern leaves, the org revokes access deterministically — not by changing the nsec (which all other members also use), but by invalidating only the intern's access."
+
+   FROST threshold signing addresses this partially: in a 2-of-3 setup, an agent holds one share and cannot sign alone. Revocation = stop co-signing. But this requires the agent to need a human co-signer for every event, which may be impractical for autonomous agents. A cleaner model would be: grant a sub-key or share that allows independent signing within defined permissions, revocable by the master/group without changing the main key. #1032's master/sub-key model is the closest fit. NIP-46 remote signing partially addresses agent delegation but has no revocation mechanism — a compromised NIP-46 bunker connection currently has no protocol-level kill switch.
+
+### 6.5 No Solutions, Only Tradeoffs
+
+Every proposal trades one set of risks for another. No proposal eliminates the fundamental tension between security, simplicity, and compatibility. This section makes each proposal's core tradeoff explicit.
+
+| Proposal | What you gain | What you pay |
+|---|---|---|
+| **#158** (fiatjaf) | Unforgeable succession for new keys, no external dependencies, instant rotation | Only works for new keys. 255-rotation limit. Seed is a single point of failure. Existing users get nothing. |
+| **#829** (pablof7z) | Works for existing keys, simple dispute resolution, nearly merged | 60-day identity limbo. Bitcoin/OTS dependency. Unprepared users are MORE vulnerable than status quo (attacker can whitelist first). Griefing via leaked recovery kit. |
+| **#1032** (gzuuus) | Clean sub-key rotation for secured identities, good org/agent model | High complexity (4 new kinds, 2 identity types). Author himself closed it. Hardened derivation path broken. Still vulnerable to attacker racing for existing keys. |
+| **#1056** (vitorpamplona) | Works for everyone today with zero setup. Minimal implementation. No new attack vectors. | No cryptographic defense whatsoever. Fails without a social graph. No lost-key recovery. Migration is as slow as your social reach. |
+| **#2137** (staab) | Strongest combined defense (crypto + social + temporal). Successor generated on demand, not pre-stored. | High complexity. Trusted relay set = centralization pressure. Pre-precommit compromise is WORSE than status quo. Shamir shard holder collusion. |
+
+**The meta-tradeoff**: Proposals that provide cryptographic proof (#158, #829, #2137) require prior setup — and users who haven't set up are either unprotected (#829, #2137) or excluded entirely (#158). The only proposal that works without setup (#1056) provides no cryptographic defense. This is not a deficiency of any single proposal — it is the structure of the problem.
+
+**The simplicity tradeoff**: Simple proposals (#829, #1056) cover more users because more clients will implement them. Complex proposals (#1032, #2137) cover fewer users but provide stronger guarantees for those who opt in. #829 nearly merged precisely because it was simple enough for core contributors to approve — that is a data point about adoption likelihood, not just elegance.
+
+### 6.6 Is a "Shared Language" Feasible?
 
 Yes, but not in the way originally hypothesized. The proposals do not decompose into interchangeable modules that slot into a common framework. Instead, they decompose into layers:
 
@@ -310,7 +332,34 @@ The shared language is therefore: a common migration event format, a common clie
 
 **Only #1056 provides migration without prior setup.** This is precisely why vitorpamplona argues it should be the base layer.
 
-### 7.3 Can key rotation be transparent to relays?
+### 7.3 Can key recovery after compromise preserve the same npub?
+
+**Short answer: No, not after full compromise. Yes, after partial compromise with FROST.**
+
+The constraint is mathematical. On secp256k1, the group order is prime, so the discrete logarithm is unique: for public key P = sG, there is exactly one scalar s. If an attacker knows s, there is no alternative secret s' where s'G = P. You cannot change the secret without changing the public key.
+
+**After full key compromise (attacker has s):**
+- The attacker can sign anything as P, forever.
+- The only option is to migrate to a new key P' = s'G where s' ≠ s. The npub changes. This is the NIP-41 problem.
+- No cryptographic scheme can avoid this — it is an information-theoretic impossibility, not a protocol limitation.
+
+**After partial compromise (FROST threshold not breached):**
+- In a t-of-n FROST setup, if fewer than t shares are compromised, the attacker does NOT have s.
+- Share refresh (Herzberg et al. 1995) generates new shares for the same secret s. Old compromised shares become useless.
+- The public key P = sG is unchanged. The npub is preserved.
+- This is the one scenario where "same-npub recovery" works — and it requires threshold custody as a precondition.
+
+**Protocol-level indirection — a middle path?**
+There is a design space between "npub = identity" and "npub = current signing key." If a stable identity pointer (similar to NIP-05 but protocol-native) maps to a current signing key, then rotating the signing key would not change the identity. This is essentially what NIP-41 migration events do — they create a chain of npubs linked by succession proofs, with clients stitching the identity.
+
+The honest framing: after full compromise, you cannot keep the same npub. You can keep your identity through a provable chain of npubs. The goal should be making that chain as seamless as possible for followers, not pretending the npub never changed.
+
+**Implications for Krousl:**
+- FROST threshold custody is the ONLY mechanism that enables same-npub recovery, and only for partial compromise.
+- This strengthens the case for FROSTR as a complementary prevention layer (see FROSTR evaluation).
+- For full compromise, the design should focus on making npub migration as frictionless as possible — minimizing follower churn, preserving event history linkage, and enabling rapid social verification.
+
+### 7.4 Can key rotation be transparent to relays?
 
 **Yes, for all proposals.** No proposal requires relay-side validation of the key succession (though #2137's "migration relays" need to validate OTS and prevent backdating, which is a form of relay-side logic). Standard relays just store and serve events. The succession logic lives entirely in clients.
 
@@ -332,11 +381,19 @@ The CLAUDE.md hypothesis states: "There is no golden bullet." After analyzing al
 
 The hypothesis should be refined to: "There is no golden bullet for existing keys. For future keys, there are good solutions."
 
-### 8.2 Could a Simpler Approach Be Sufficient?
+### 8.2 The Power of Simplicity — #829
 
-**#829 deserves more credit than it has received.** It was the closest to being merged (three approvals), it works for existing keys, and its core mechanism (whitelist + OTS + dispute window) is genuinely simple. Its main weakness -- the 60-day waiting period -- is a real UX problem, but pablof7z (2023-10-23) already described how WoT could shorten it in practice.
+**Simple does not mean not powerful.** #829 is the most underrated proposal in the NIP-41 landscape. Consider the evidence:
 
-However, #829 alone is insufficient because:
+1. **Three core contributor approvals.** No other proposal has achieved this. fiatjaf asked "Are we ok to merge this?" — it stalled not because of design flaws but because nobody built an implementation.
+2. **pablof7z's building-block philosophy.** He explicitly framed it as a first step, not a complete solution: "We want to have one building block to start working on account recovery/key rotation/identity management." This KISS approach is architecturally sound — ship a simple foundation, iterate.
+3. **Works for existing keys with setup.** Any current Nostr user can publish a `kind:1776` today and gain protection they don't have now. This is incremental, deployable value.
+4. **Dispute resolution is deterministic.** "Whichever valid kind:1777 points to the oldest valid kind:1776 is the winner; there can't be any nuance to this." No social consensus needed for the core mechanism — just timestamps.
+5. **Social verification was anticipated.** pablof7z saw WoT layering as the natural complement, not a replacement: "I don't want to muddy the waters further in this simple PR."
+
+The lesson: a simple proposal that gets merged and implemented beats a complex proposal that remains a PR. #829's simplicity is a feature — it is the proposal most likely to see actual adoption.
+
+**That said, #829 has real tradeoffs** (see section 6.5):
 - It does not help users who have not set up a whitelist.
 - The 60-day window is genuinely bad UX.
 - The griefing attack (ursuscamp, 2023-11-16) is serious.
