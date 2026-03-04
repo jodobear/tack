@@ -49,6 +49,7 @@ The most valuable material is not the proposal text of each NIP-41 PR — it is 
 6. **Proofs are evidence, not trust anchors.** An attacker with the key can forge proofs too. Social verification is the backstop. Design for both.
 7. **Build, don't just discuss.** Five proposals exist. None have been built. Ship working software.
 8. **Minimize relay and client burden.** Prefer relay-transparent approaches. Concentrate complexity in specialized clients.
+9. **KISS** VERY IMPORTANT DESIGN PHILOSOPHY is Keep It Simple Stupid
 
 ## Quality Standards
 
