@@ -6,7 +6,9 @@
   "scripts": {
     "test": "bun test",
     "demo": "bun run demo.ts",
-    "check-ots": "bun run check-ots.ts"
+    "check-ots": "bun run check-ots.ts",
+    "prepare-demo": "bun run prepare-demo.ts",
+    "upgrade-demo": "bun run upgrade-demo.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
