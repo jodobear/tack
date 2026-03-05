@@ -64,8 +64,8 @@ export async function verifyMigration(
       reason: "OTS attestation does not reference the whitelist event",
     };
 
-  // 6. Verify OTS proof against whitelist event ID
-  const proof = new TextEncoder().encode(otsAttestation.content);
+  // 6. Verify OTS proof against whitelist event ID (content is base64-encoded)
+  const proof = new Uint8Array(Buffer.from(otsAttestation.content, "base64"));
   const digest = hexToBytes(whitelist.id);
   if (!(await otsProvider.verify(proof, digest)))
     return { valid: false, reason: "OTS proof verification failed" };
@@ -103,7 +103,7 @@ export async function resolveCompetingMigrations(
     );
     if (!result.valid) continue;
 
-    const proof = new TextEncoder().encode(bundle.ots.content);
+    const proof = new Uint8Array(Buffer.from(bundle.ots.content, "base64"));
     const ts = await otsProvider.extractTimestamp(proof);
     if (ts !== null && ts < earliestTimestamp) {
       earliestTimestamp = ts;

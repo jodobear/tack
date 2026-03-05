@@ -46,7 +46,7 @@ export class MockOTSProvider implements OTSProvider {
 
 /**
  * Create a kind:1040 OTS attestation event (NIP-03).
- * Content is the OTS proof bytes as a string.
+ * Content is the OTS proof bytes base64-encoded (binary-safe for JSON transport).
  */
 export async function createOTSAttestation(
   attestedEvent: VerifiedEvent,
@@ -55,7 +55,7 @@ export async function createOTSAttestation(
 ): Promise<VerifiedEvent> {
   const digest = hexToBytes(attestedEvent.id);
   const proof = await provider.stamp(digest);
-  const content = new TextDecoder().decode(proof);
+  const content = Buffer.from(proof).toString("base64");
 
   return finalizeEvent(
     {
