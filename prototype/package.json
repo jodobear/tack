@@ -8,7 +8,8 @@
     "demo": "bun run demo.ts",
     "check-ots": "bun run check-ots.ts",
     "prepare-demo": "bun run prepare-demo.ts",
-    "upgrade-demo": "bun run upgrade-demo.ts"
+    "upgrade-demo": "bun run upgrade-demo.ts",
+    "client": "bun run client.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"
