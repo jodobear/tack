@@ -1,5 +1,6 @@
 // client.ts
 import { SimplePool } from "nostr-tools/pool";
+import type { Filter } from "nostr-tools/filter";
 import { npubEncode } from "nostr-tools/nip19";
 import { IdentityStore } from "./src/client/state";
 import { EventInterpreter } from "./src/client/interpreter";
@@ -50,7 +51,7 @@ function main() {
   // C2 fix: Do NOT filter kind:1776/1040/1777 by author — kind:1040 can be signed by
   // anyone (third-party OTS service), kind:1777 is signed by the NEW key (not in
   // watchPubkeys). Accept all migration events, categorize client-side.
-  const filters: any[] = [];
+  const filters: Filter[] = [];
   if (watchPubkeys.length > 0) {
     filters.push({ kinds: [0, 1], authors: watchPubkeys, since: Math.floor(Date.now() / 1000) - 3600 });
   } else {
@@ -59,7 +60,7 @@ function main() {
   // Migration events: accept ALL, no author filter, no time limit
   filters.push({ kinds: [1776, 1040, 1777] });
 
-  const sub = pool.subscribeMany(RELAYS, filters, {
+  const sub = pool.subscribeMany(RELAYS, filters as any, {
     alreadyHaveEvent: (id) => {
       if (seenIds.has(id)) return true;
       seenIds.add(id);
@@ -76,7 +77,7 @@ function main() {
 
       // Rebroadcast kind:1777 (Scenario 11 defense)
       if (event.kind === 1777) {
-        pool.publish(RELAYS, event).catch(() => {});
+        Promise.allSettled(pool.publish(RELAYS, event));
         log("REBROADCAST kind:1777 to all relays (Scenario 11 defense)");
       }
 

@@ -34,7 +34,7 @@ export class RealOTSProvider implements OTSProvider {
       "sha256",
       digest,
       undefined,
-      this.calendars
+      this.calendars as any
     );
     if (errors.length > 0) {
       console.warn(
