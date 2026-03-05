@@ -8,7 +8,7 @@
 
 1. **Demo preparation pipeline** (`prepare-demo.ts` + `upgrade-demo.ts`) — runs days before the demo. Generates keypairs, creates whitelist events, submits to OTS calendar servers, waits for Bitcoin confirmation, stores confirmed proofs with Bitcoin block references (viewable on mempool.space). This gives us both "live pending" and "confirmed with Bitcoin proof" OTS states during the demo.
 
-2. **Client daemon** (`client.ts`) — subscribes to relays via `SimplePool.subscribeMany()`, maintains an `IdentityStore` state machine per identity, enforces 21-second dispute period (first-seen based), resolves competing migrations by OTS timestamp, rebroadcasts kind:1777 events. Prints a live log.
+2. **Client daemon** (`client.ts`) — subscribes to relays via `SimplePool.subscribeMany()`, maintains an `IdentityStore` state machine per identity, enforces 42-second dispute period (first-seen based), resolves competing migrations by OTS timestamp, rebroadcasts kind:1777 events. Prints a live log.
 
 3. **Expanded demo** (`demo.ts`) — loads pre-prepared keys and confirmed OTS proofs from `demo-prepared.json`, publishes the full event sequence to real relays. Some scenarios use the pre-confirmed proofs (with mempool.space Bitcoin tx links), while others submit fresh live OTS to show the pending flow.
 
@@ -26,13 +26,13 @@
 | 4 | Successor is stranger | Demo step 5 | Not-Chuck posts as separate identity |
 | 5 | Happy path migration | Demo step 8 + Client | Not-Chuck claims Chuck, client shows pending→accepted |
 | 6 | Successor as old identity | Demo step 10 | After acceptance, Not-Chuck posts as Chuck |
-| 7 | Dispute period, no contest | Demo + Client | 21s passes, client auto-accepts |
+| 7 | Dispute period, no contest | Demo + Client | 42s passes, client auto-accepts |
 | 8 | Attacker competing migration | Demo step 7 + Client | Attacker whitelists Evil-Chuck later, both migrate, client resolves by OTS |
 | 9 | Race during dispute | Demo step 8 | Legitimate migration arrives during attacker's dispute period |
 | 10 | Withholding attack defense | E2E test | Client uses first-seen time, not created_at |
 | 11 | Rebroadcast defense | Client daemon | Client rebroadcasts every kind:1777 to own relays |
 | 12 | Recovery key compromised | E2E test | Attacker with actual whitelisted key wins (limitation) |
-| 13 | OTS never confirms | E2E test | Migration accepted with lower confidence |
+| 13 | OTS never confirms | E2E test | Whitelist without confirmed OTS is rejected — no migration possible |
 | 14 | Chain migration | E2E test | A→B→C migration chain resolved |
 
 ---
@@ -67,7 +67,7 @@ The prototype lives in `prototype/`. The library code in `prototype/src/` provid
 
 ### Dispute Period Rules (from spec)
 
-1. Count 21 days (21 seconds for demo) from **first-seen time**, NOT `created_at`
+1. Count 21 days (42 seconds for demo) from **first-seen time**, NOT `created_at`
 2. During dispute: show warning, do NOT auto-update follows
 3. After dispute with no competing claims: accept migration, update follows
 4. If competing migrations exist: resolve by earliest OTS timestamp on their kind:1776
@@ -142,12 +142,50 @@ Step 8:   Not-Chuck publishes kind:1777 migration (competing)
           → Shows: real owner responds during dispute (Scenario 9)
           → Client resolves: Not-Chuck wins (earlier OTS at T₁ < T₂) (Scenario 8)
           → Resolution uses CONFIRMED Bitcoin timestamps, not mock data
-          WAIT 21 seconds for dispute period
+          WAIT 42 seconds for dispute period
 Step 9:   Client auto-accepts Not-Chuck's migration (Scenario 7)
           → Shows: dispute period enforcement
 Step 10:  Not-Chuck publishes kind:0 "Chuck" + kind:1 "I'm back! Key rotated successfully."
           → Shows: successor publishes as old identity (Scenario 6)
 ```
+
+---
+
+## Design Decisions
+
+### D1: Whitelist without OTS is rejected
+
+Per the spec: "All kind:1776 MUST be opentimestamped following NIP-03." A whitelist event (kind:1776) without a corresponding OTS attestation (kind:1040) is incomplete and MUST be rejected by clients. There is no "accepted with lower confidence" — either the OTS exists or the whitelist is invalid. This eliminates Scenario 13's "lower confidence" path: if OTS never confirms, the whitelist is never valid, and no migration can reference it.
+
+The EventInterpreter already queues whitelists in `pendingWhitelists` until their kind:1040 arrives. This is correct behavior — the whitelist only enters the IdentityStore once paired with its OTS.
+
+### D2: kind:1777 also MUST be OTS'd
+
+The spec says "kind:1776 and kind:1777 MUST be opentimestamped NIP-03." Our plan currently only OTS's kind:1776. We must also create a kind:1040 attestation for each kind:1777 migration event. The demo creates the kind:1777 live and submits it to OTS (pending). For dispute resolution, the kind:1776 OTS timestamps determine the winner — the kind:1777 OTS is for proving when the migration was published (withholding defense evidence).
+
+### D3: `created_at` on pre-prepared events is immutable
+
+Pre-prepared kind:1776 events have `created_at` from days before the demo. You CANNOT re-sign with a fresh `created_at` because:
+1. Event ID = sha256(serialized event including `created_at`)
+2. The OTS proof attests to that specific event ID
+3. Changing `created_at` → new event ID → OTS proof no longer matches
+
+This is fine — kind:1776 events are *supposed* to be old. That's the point: "I set this up before my key was compromised." Most relays accept old events. The client's subscription filter must use a sufficiently old `since` value or omit it entirely for kind:1776/1040/1777 events.
+
+### D4: Every migration enters competition
+
+When a kind:1777 migration event is published, it enters a competition window (21 days, 42 seconds for demo). Two outcomes:
+- **Disputed**: Another kind:1777 arrives during the window claiming the same identity → resolve by earliest OTS timestamp on their respective kind:1776 events. The winner survives, losers are discarded.
+- **Undisputed**: No competing claim arrives within the window → migration is accepted.
+
+Competing claims can arrive at ANY time during the dispute window and must be evaluated whenever they arrive. The client re-evaluates OTS resolution each time a new competing kind:1777 is seen for the same identity.
+
+### D5: NIP-03 compliance
+
+Our OTS implementation follows NIP-03:
+- kind:1040 events with `["e", attestedEventId, ""]` tag
+- Content: base64-encoded OTS proof bytes
+- Additional `["k", "1776"]` tag (informational, does not violate NIP-03)
 
 ---
 
@@ -261,6 +299,9 @@ async function main() {
     legitimateWhitelist: {
       event: legitimateWhitelist,
       otsEvent: legitimateOts,
+      // otsProofBase64 is the canonical OTS proof. Initially same as otsEvent.content.
+      // upgrade-demo.ts replaces this with the upgraded (Bitcoin-confirmed) proof
+      // and also updates otsEvent.content to match.
       otsProofBase64: legitimateOts.content,
       bitcoinBlock: null as number | null,
       bitcoinTimestamp: null as string | null,
@@ -624,7 +665,7 @@ describe("IdentityStore", () => {
   });
 
   test("withholding defense: uses first-seen, not created_at (Scenario 10)", () => {
-    const store = new IdentityStore(21_000); // 21s
+    const store = new IdentityStore(42_000); // 21s
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
     // Even if event's created_at was 30 days ago, firstSeenAt is NOW
@@ -671,7 +712,7 @@ export interface Identity {
   migrationStatus: "none" | "pending" | "competing" | "accepted";
 }
 
-const DEFAULT_DISPUTE_PERIOD_MS = 21_000; // 21 seconds for demo
+const DEFAULT_DISPUTE_PERIOD_MS = 42_000; // 42 seconds for demo
 
 export class IdentityStore {
   private identities = new Map<string, Identity>();
@@ -1256,8 +1297,8 @@ describe("NIP-41 Scenarios", () => {
   });
 
   // Scenario 10: withholding attack defense
-  test("Scenario 10: withholding attack — first-seen time prevents instant acceptance", () => {
-    const store = new IdentityStore(21_000); // 21 seconds
+  test("Scenario 10: withholding attack — first-seen time prevents instant acceptance", async () => {
+    const store = new IdentityStore(42_000); // 42 seconds
     const interpreter = new EventInterpreter(store);
     const identitySk = generateSecretKey();
     const identityPubkey = getPublicKey(identitySk);
@@ -1267,20 +1308,16 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = createOTSAttestation(whitelist, identitySk, provider).then((o) => {
-      interpreter.handleEvent(o);
-      return o;
-    });
+    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    interpreter.handleEvent(ots);
 
     // Even with an old created_at, migration just arrived now
-    ots.then((o) => {
-      const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, o.id);
-      interpreter.handleEvent(migration);
-      // Immediate tick should NOT accept — first-seen is now, not 21s ago
-      const accepted = store.tick();
-      expect(accepted).toHaveLength(0);
-      expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
-    });
+    const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
+    interpreter.handleEvent(migration);
+    // Immediate tick should NOT accept — first-seen is now, not 21s ago
+    const accepted = store.tick();
+    expect(accepted).toHaveLength(0);
+    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
   });
 
   // Scenario 12: recovery key compromised — attacker with actual whitelisted key wins
@@ -1305,6 +1342,28 @@ describe("NIP-41 Scenarios", () => {
     store.tick();
     // Migration accepted — we can't distinguish attacker from real owner here
     expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("accepted");
+  });
+
+  // Scenario 13: OTS never confirms — whitelist rejected, no migration possible (D1)
+  test("Scenario 13: whitelist without OTS is rejected — migration fails", () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const identitySk = generateSecretKey();
+    const identityPubkey = getPublicKey(identitySk);
+    const recoverySk = generateSecretKey();
+    const recoveryPubkey = getPublicKey(recoverySk);
+
+    // Publish whitelist WITHOUT its kind:1040 OTS attestation
+    const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
+    interpreter.handleEvent(whitelist);
+    // Whitelist is in pendingWhitelists, not in the store
+    expect(store.getIdentity(identityPubkey)?.whitelists ?? []).toHaveLength(0);
+
+    // Migration referencing the un-OTS'd whitelist should be rejected
+    const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, "nonexistent");
+    const log = interpreter.handleEvent(migration);
+    expect(log).toContain("REJECTED");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus ?? "none").toBe("none");
   });
 
   // Scenario 14: chain migration A → B → C
@@ -1355,7 +1414,7 @@ describe("NIP-41 Scenarios", () => {
 **Step 2: Run tests to verify they pass**
 
 Run: `cd prototype && bun test test/client/scenarios.test.ts`
-Expected: 8 tests PASS (may need adjustments to interpreter log format)
+Expected: 9 tests PASS (may need adjustments to interpreter log format)
 
 **Step 3: Run all tests**
 
@@ -1395,7 +1454,7 @@ const RELAYS = [
   "wss://relay.nostr.band",
 ];
 
-const DISPUTE_PERIOD_MS = 21_000;
+const DISPUTE_PERIOD_MS = 42_000;
 const TICK_INTERVAL_MS = 1_000;
 
 const watchPubkeys = process.argv.slice(2);
@@ -1429,12 +1488,16 @@ function main() {
   // Cache kind:1040 event content (base64 OTS proofs) for OTS resolution
   const otsProofCache = new Map<string, string>();
 
-  const filters: any[] = [{ kinds: [0, 1, 1776, 1040, 1777] }];
+  // D3: kind:1776/1040 events may have old created_at (pre-prepared days before demo).
+  // Use separate filters: recent for kind:0/1, no time limit for migration events.
+  const filters: any[] = [];
   if (watchPubkeys.length > 0) {
-    filters[0].authors = watchPubkeys;
+    filters.push({ kinds: [0, 1], authors: watchPubkeys, since: Math.floor(Date.now() / 1000) - 3600 });
+    filters.push({ kinds: [1776, 1040, 1777], authors: watchPubkeys });
     filters.push({ kinds: [1777], "#p": watchPubkeys });
   } else {
-    filters[0].since = Math.floor(Date.now() / 1000) - 3600;
+    filters.push({ kinds: [0, 1], since: Math.floor(Date.now() / 1000) - 3600 });
+    filters.push({ kinds: [1776, 1040, 1777] });
   }
 
   const sub = pool.subscribeMany(RELAYS, filters, {
@@ -1458,17 +1521,26 @@ function main() {
         log("REBROADCAST kind:1777 to all relays (Scenario 11 defense)");
       }
 
-      // If competing, schedule OTS resolution
+      // If competing, (re-)schedule OTS resolution (D4: competing claims can arrive anytime)
       if (event.kind === 1777) {
         const oldPubkey = event.tags.find((t) => t[0] === "p")?.[1];
         if (oldPubkey) {
           const identity = store.getIdentity(oldPubkey);
-          if (identity?.migrationStatus === "competing" && !pendingResolutions.has(oldPubkey)) {
+          if (identity?.migrationStatus === "competing") {
+            // Cancel any pending resolution — we need to re-evaluate with the new claim
+            if (pendingResolutions.has(oldPubkey)) {
+              clearTimeout(pendingResolutions.get(oldPubkey)!);
+            }
             log("RESOLVING competing migrations by OTS timestamp...");
             const timer = setTimeout(async () => {
               // Resolve using RealOTSProvider — extracts Bitcoin timestamps from kind:1040 proofs
               const provider = new RealOTSProvider();
-              const migrations = identity.migrations;
+              const currentIdentity = store.getIdentity(oldPubkey);
+              if (!currentIdentity || currentIdentity.migrationStatus !== "competing") {
+                pendingResolutions.delete(oldPubkey);
+                return;
+              }
+              const migrations = currentIdentity.migrations;
               let earliestWlId: string | null = null;
               let earliestTs = Infinity;
               for (const mig of migrations) {
@@ -1483,24 +1555,18 @@ function main() {
                   }
                   log(`  OTS timestamp for ${npubEncode(mig.newPubkey).slice(0, 12)}...: ${ts ? new Date(ts * 1000).toISOString() : "pending"}`);
                 } else {
-                  // Fallback: use whitelist registeredAt as proxy when OTS is pending
-                  const wl = identity.whitelists.find(
-                    (w) => w.whitelistEventId === mig.whitelistEventId
-                  );
-                  if (wl && wl.registeredAt < earliestTs) {
-                    earliestTs = wl.registeredAt;
-                    earliestWlId = wl.whitelistEventId;
-                  }
-                  log(`  No confirmed OTS for ${npubEncode(mig.newPubkey).slice(0, 12)}... — using first-seen as fallback`);
+                  log(`  No confirmed OTS for ${npubEncode(mig.newPubkey).slice(0, 12)}... — cannot resolve without Bitcoin proof`);
                 }
               }
               if (earliestWlId) {
                 store.resolveCompeting(oldPubkey, earliestWlId);
-                const winner = identity.migrations[0];
+                const winner = currentIdentity.migrations[0];
                 log(`RESOLVED *** ${npubEncode(winner.newPubkey).slice(0, 12)}... wins (earlier OTS timestamp) ***`);
+              } else {
+                log(`UNRESOLVED — no confirmed OTS timestamps available yet, will re-evaluate on next competing claim`);
               }
               pendingResolutions.delete(oldPubkey);
-            }, 500); // brief delay to collect both claims
+            }, 500); // brief debounce to batch near-simultaneous arrivals
             pendingResolutions.set(oldPubkey, timer);
           }
         }
@@ -1754,9 +1820,11 @@ async function main() {
     console.log(`   Attacker's Bitcoin attestation: ${prepared.attackerWhitelist.bitcoinTimestamp}`);
   }
 
-  // Evil-Chuck publishes migration
+  // Evil-Chuck publishes migration + its OTS (D2: kind:1777 MUST be OTS'd)
   const evilMigration = createMigrationEvent(evilSk, identityPubkey, attackerWl.id, attackerOts.id);
   await publishToRelays(pool, evilMigration, "kind:1777 ATTACKER migration");
+  const evilMigOts = await createOTSAttestation(evilMigration, evilSk, otsProvider);
+  await publishToRelays(pool, evilMigOts, "kind:1040 ATTACKER migration OTS (pending)");
   console.log(`   Evil-Chuck: ${evilNpub}`);
 
   await waitForEnter("The attacker has struck! Press Enter for Chuck to respond...");
@@ -1766,14 +1834,17 @@ async function main() {
   console.log("   Not-Chuck publishes competing migration...");
   const migration = createMigrationEvent(recoverySk, identityPubkey, legitimateWl.id, legitimateOts.id);
   await publishToRelays(pool, migration, "kind:1777 LEGITIMATE migration");
+  // D2: kind:1777 MUST be OTS'd
+  const migrationOts = await createOTSAttestation(migration, recoverySk, otsProvider);
+  await publishToRelays(pool, migrationOts, "kind:1040 migration OTS (pending)");
   console.log("   Two competing claims! Client resolves by Bitcoin-confirmed OTS timestamp.");
   console.log("   Chuck's whitelist was timestamped EARLIER → Not-Chuck wins.");
 
-  await waitForEnter("Press Enter to wait 21 seconds for dispute period...");
+  await waitForEnter("Press Enter to wait 42 seconds for dispute period...");
 
   // Step 9: Dispute period countdown
-  console.log("\n9. DISPUTE PERIOD (21 seconds — Scenario 7)");
-  for (let i = 21; i > 0; i--) {
+  console.log("\n9. DISPUTE PERIOD (42 seconds — Scenario 7)");
+  for (let i = 42; i > 0; i--) {
     process.stdout.write(`\r   ${i} seconds remaining...  `);
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -1825,7 +1896,7 @@ Expected: All tests pass (demo changes don't affect tests)
 Terminal 1: `cd prototype && bun run client`
 Terminal 2: `cd prototype && bun run demo`
 
-Expected: Client shows each event as it arrives, detects competing migrations, resolves by OTS, waits 21 seconds, then accepts. Post-migration notes show as Chuck.
+Expected: Client shows each event as it arrives, detects competing migrations, resolves by OTS, waits 42 seconds, then accepts. Post-migration notes show as Chuck.
 
 **Step 4: Commit**
 
@@ -1898,6 +1969,10 @@ git commit -m "docs: complete README with all scenarios and client usage"
 | Client sees demo events | Run both | Client logs all events |
 | Competing migration detected | Run both | Client logs COMPETING |
 | OTS resolution with Bitcoin proof | Run both | Client resolves winner using confirmed timestamps |
-| Dispute period expires | Wait 21s | Client logs ACCEPTED |
+| Dispute period expires | Wait 42s | Client logs ACCEPTED |
 | Post-migration identity | After acceptance | Notes show as Chuck |
 | Ctrl+C state dump | Kill client | Final identity state printed |
+
+---
+
+**Next:** Web UI demo dashboard — visual actor cards, event feed, dispute timeline, mempool.space links, sectioned scenario walkthrough for live audience.
