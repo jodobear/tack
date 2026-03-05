@@ -47,11 +47,13 @@ export class MockOTSProvider implements OTSProvider {
 /**
  * Create a kind:1040 OTS attestation event (NIP-03).
  * Content is the OTS proof bytes base64-encoded (binary-safe for JSON transport).
+ * relayUrl: where the attested event can be found (NIP-03 requires this).
  */
 export async function createOTSAttestation(
   attestedEvent: VerifiedEvent,
   signerSk: Uint8Array,
-  provider: OTSProvider
+  provider: OTSProvider,
+  relayUrl: string = ""
 ): Promise<VerifiedEvent> {
   const digest = hexToBytes(attestedEvent.id);
   const proof = await provider.stamp(digest);
@@ -63,7 +65,7 @@ export async function createOTSAttestation(
       content,
       created_at: Math.floor(Date.now() / 1000),
       tags: [
-        ["e", attestedEvent.id, ""],
+        ["e", attestedEvent.id, relayUrl],
         ["k", String(attestedEvent.kind)],
       ],
     },

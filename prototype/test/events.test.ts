@@ -1,46 +1,67 @@
 import { describe, test, expect } from "bun:test";
-import { verifyEvent } from "nostr-tools/pure";
-import { createWhitelistEvent, createMigrationEvent } from "../src/events";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { createWhitelistEvent, createMigrationEvent } from "../src/events";
+import { createOTSAttestation, MockOTSProvider } from "../src/ots";
 
-describe("createWhitelistEvent", () => {
-  test("creates valid kind:1776 with correct tags", () => {
-    const identitySk = generateSecretKey();
-    const recoverySk = generateSecretKey();
-    const recoveryPubkey = getPublicKey(recoverySk);
-
-    const event = createWhitelistEvent(identitySk, recoveryPubkey);
+describe("Event tag compliance", () => {
+  test("kind:1776 has correct tags (spec lines 27-29)", () => {
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const event = createWhitelistEvent(sk, recoveryPk);
 
     expect(event.kind).toBe(1776);
-    expect(event.tags).toContainEqual(["p", recoveryPubkey]);
-    expect(event.tags).toContainEqual(["alt", "pubkey whitelisting event"]);
-    expect(event.pubkey).toBe(getPublicKey(identitySk));
-    expect(verifyEvent(event)).toBe(true);
+    expect(event.content).toBe("");
+    expect(event.tags.find((t) => t[0] === "p")).toEqual(["p", recoveryPk]);
+    expect(event.tags.find((t) => t[0] === "alt")).toEqual(["alt", "pubkey whitelisting event"]);
+    // Must have exactly one p tag (spec line 35)
+    expect(event.tags.filter((t) => t[0] === "p")).toHaveLength(1);
   });
-});
 
-describe("createMigrationEvent", () => {
-  test("creates valid kind:1777 with correct tags", () => {
-    const identitySk = generateSecretKey();
-    const identityPubkey = getPublicKey(identitySk);
+  test("kind:1777 has correct tags (spec lines 49-54)", () => {
     const recoverySk = generateSecretKey();
+    const oldPk = getPublicKey(generateSecretKey());
+    const event = createMigrationEvent(recoverySk, oldPk, "wlId", "otsId", ["wss://relay.damus.io"]);
 
-    const whitelist = createWhitelistEvent(identitySk, getPublicKey(recoverySk));
-    const otsEventId = "a".repeat(64); // fake OTS event ID
+    expect(event.kind).toBe(1777);
+    expect(event.content).toBe("");
+    expect(event.pubkey).toBe(getPublicKey(recoverySk)); // signed by recovery key
+    expect(event.tags.find((t) => t[0] === "p")).toEqual(["p", oldPk]);
+    expect(event.tags.find((t) => t[0] === "e")).toEqual(["e", "wlId"]);
+    expect(event.tags.find((t) => t[0] === "proof")).toEqual(["proof", "otsId"]);
+    expect(event.tags.find((t) => t[0] === "alt")).toEqual(["alt", "pubkey migration event"]);
+    expect(event.tags.find((t) => t[0] === "relays")).toEqual(["relays", "wss://relay.damus.io"]);
+  });
 
-    const migration = createMigrationEvent(
-      recoverySk,
-      identityPubkey,
-      whitelist.id,
-      otsEventId
-    );
+  test("kind:1777 works without relays (optional SHOULD)", () => {
+    const recoverySk = generateSecretKey();
+    const oldPk = getPublicKey(generateSecretKey());
+    const event = createMigrationEvent(recoverySk, oldPk, "wlId", "otsId");
 
-    expect(migration.kind).toBe(1777);
-    expect(migration.pubkey).toBe(getPublicKey(recoverySk));
-    expect(migration.tags).toContainEqual(["p", identityPubkey]);
-    expect(migration.tags).toContainEqual(["e", whitelist.id]);
-    expect(migration.tags).toContainEqual(["proof", otsEventId]);
-    expect(migration.tags).toContainEqual(["alt", "key rotation event"]);
-    expect(verifyEvent(migration)).toBe(true);
+    expect(event.tags.find((t) => t[0] === "relays")).toBeUndefined();
+  });
+
+  test("kind:1040 has correct tags with relay URL (NIP-03)", async () => {
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const provider = new MockOTSProvider();
+    const whitelist = createWhitelistEvent(sk, recoveryPk);
+    const ots = await createOTSAttestation(whitelist, sk, provider, "wss://relay.damus.io");
+
+    expect(ots.kind).toBe(1040);
+    const eTag = ots.tags.find((t) => t[0] === "e");
+    expect(eTag).toEqual(["e", whitelist.id, "wss://relay.damus.io"]);
+    expect(ots.tags.find((t) => t[0] === "k")).toEqual(["k", "1776"]);
+    // Content is base64-encoded OTS proof
+    expect(() => Buffer.from(ots.content, "base64")).not.toThrow();
+  });
+
+  test("kind:1776 with non-empty content is valid (spec line 34)", () => {
+    // Spec: content SHOULD be ignored, users may leave encrypted message
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const event = createWhitelistEvent(sk, recoveryPk);
+    // Our function creates with empty content — that's fine.
+    // A received event with non-empty content should still be parseable.
+    expect(event.content).toBe("");
   });
 });

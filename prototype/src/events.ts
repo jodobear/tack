@@ -31,19 +31,24 @@ export function createMigrationEvent(
   recoverySk: Uint8Array,
   oldPubkey: string,
   whitelistEventId: string,
-  otsEventId: string
+  otsEventId: string,
+  relays?: string[]
 ): VerifiedEvent {
+  const tags: string[][] = [
+    ["p", oldPubkey],
+    ["e", whitelistEventId],
+    ["proof", otsEventId],
+    ["alt", "pubkey migration event"],
+  ];
+  if (relays && relays.length > 0) {
+    tags.push(["relays", ...relays]);
+  }
   return finalizeEvent(
     {
       kind: 1777,
       content: "",
       created_at: Math.floor(Date.now() / 1000),
-      tags: [
-        ["p", oldPubkey],
-        ["e", whitelistEventId],
-        ["proof", otsEventId],
-        ["alt", "key rotation event"],
-      ],
+      tags,
     },
     recoverySk
   );
