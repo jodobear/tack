@@ -30,7 +30,7 @@
 | 8 | Attacker competing migration | Demo step 7 + Client | Attacker whitelists Evil-Chuck later, both migrate, client resolves by OTS |
 | 9 | Race during dispute | Demo step 8 | Legitimate migration arrives during attacker's dispute period |
 | 10 | Withholding attack defense | E2E test | Client uses first-seen time, not created_at |
-| 11 | Rebroadcast defense | Client daemon | Client rebroadcasts every kind:1777 to own relays |
+| 11 | Rebroadcast defense | Client daemon | Client rebroadcasts every kind:1777 to own relays (verified via client log output) |
 | 12 | Recovery key compromised | E2E test | Attacker with actual whitelisted key wins (limitation) |
 | 13 | OTS never confirms | E2E test | Whitelist without confirmed OTS is rejected — no migration possible |
 | 14 | Chain migration | E2E test | A→B→C migration chain resolved |
@@ -45,7 +45,7 @@ The prototype lives in `prototype/`. The library code in `prototype/src/` provid
 
 - `verifyMigration(migration, whitelist, ots, otsProvider)` — validates the full chain (kinds, signatures, pubkey match, OTS proof)
 - `resolveCompetingMigrations(bundles, otsProvider)` — picks winner by earliest OTS timestamp
-- `createWhitelistEvent`, `createMigrationEvent` — event creation helpers
+- `createWhitelistEvent`, `createMigrationEvent` — event creation helpers (NOTE: `createMigrationEvent` should be updated to accept an optional `relays` parameter and add `["relays", ...relays]` tag per spec SHOULD)
 - `createOTSAttestation`, `RealOTSProvider`, `MockOTSProvider` — OTS stamping and verification
 - Types: `VerificationResult`, `MigrationBundle`, `OTSProvider`
 
@@ -163,6 +163,8 @@ The EventInterpreter already queues whitelists in `pendingWhitelists` until thei
 
 The spec says "kind:1776 and kind:1777 MUST be opentimestamped NIP-03." Our plan currently only OTS's kind:1776. We must also create a kind:1040 attestation for each kind:1777 migration event. The demo creates the kind:1777 live and submits it to OTS (pending). For dispute resolution, the kind:1776 OTS timestamps determine the winner — the kind:1777 OTS is for proving when the migration was published (withholding defense evidence).
 
+**Client enforcement:** The EventInterpreter tracks kind:1040 attestations for kind:1777 events via the `otsMap`. The `handleOTS` method already records the attested event ID for any kind:1040. The client logs whether a kind:1777 has a corresponding kind:1040 but does NOT block migration processing on it — the kind:1777 OTS may arrive later (out-of-order delivery). The kind:1776 OTS is the critical one (it determines competition winner); the kind:1777 OTS is informational evidence.
+
 ### D3: `created_at` on pre-prepared events is immutable
 
 Pre-prepared kind:1776 events have `created_at` from days before the demo. You CANNOT re-sign with a fresh `created_at` because:
@@ -209,8 +211,8 @@ Two scripts that run before demo day: `prepare-demo.ts` creates keypairs + white
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { createWhitelistEvent } from "./src/events";
-import { createOTSAttestation } from "./src/ots";
 import { RealOTSProvider } from "./src/ots-real";
+import { hexToBytes } from "nostr-tools/utils";
 import { writeFileSync, existsSync } from "fs";
 
 const OUTPUT_FILE = "demo-prepared.json";
@@ -245,13 +247,11 @@ async function main() {
   console.log(`   Whitelist event ID: ${legitimateWhitelist.id}`);
 
   console.log("   Submitting to OTS calendar servers...");
-  const legitimateOts = await createOTSAttestation(
-    legitimateWhitelist,
-    identitySk,
-    otsProvider
-  );
-  console.log(`   OTS event ID: ${legitimateOts.id}`);
+  const legitimateDigest = hexToBytes(legitimateWhitelist.id);
+  const legitimateProof = await otsProvider.stamp(legitimateDigest);
+  const legitimateProofBase64 = Buffer.from(legitimateProof).toString("base64");
   console.log("   OTS proof: PENDING (needs Bitcoin confirmation)");
+  console.log("   kind:1040 event will be created after Bitcoin confirmation.");
 
   // Wait 2 seconds to ensure distinct timestamps
   console.log("\n   Waiting 2 seconds for timestamp separation...");
@@ -263,13 +263,11 @@ async function main() {
   console.log(`   Whitelist event ID: ${attackerWhitelist.id}`);
 
   console.log("   Submitting to OTS calendar servers...");
-  const attackerOts = await createOTSAttestation(
-    attackerWhitelist,
-    identitySk,
-    otsProvider
-  );
-  console.log(`   OTS event ID: ${attackerOts.id}`);
+  const attackerDigest = hexToBytes(attackerWhitelist.id);
+  const attackerProof = await otsProvider.stamp(attackerDigest);
+  const attackerProofBase64 = Buffer.from(attackerProof).toString("base64");
   console.log("   OTS proof: PENDING (needs Bitcoin confirmation)");
+  console.log("   kind:1040 event will be created after Bitcoin confirmation.");
 
   // Save everything
   const prepared = {
@@ -298,19 +296,18 @@ async function main() {
     },
     legitimateWhitelist: {
       event: legitimateWhitelist,
-      otsEvent: legitimateOts,
-      // otsProofBase64 is the canonical OTS proof. Initially same as otsEvent.content.
-      // upgrade-demo.ts replaces this with the upgraded (Bitcoin-confirmed) proof
-      // and also updates otsEvent.content to match.
-      otsProofBase64: legitimateOts.content,
+      // Raw OTS proof bytes (base64). Starts as pending calendar proof.
+      // upgrade-demo.ts upgrades to Bitcoin-confirmed, then creates kind:1040 event.
+      otsProofBase64: legitimateProofBase64,
+      otsEvent: null as any, // Created by upgrade-demo.ts after Bitcoin confirmation
       bitcoinBlock: null as number | null,
       bitcoinTimestamp: null as string | null,
       mempoolLink: null as string | null,
     },
     attackerWhitelist: {
       event: attackerWhitelist,
-      otsEvent: attackerOts,
-      otsProofBase64: attackerOts.content,
+      otsProofBase64: attackerProofBase64,
+      otsEvent: null as any, // Created by upgrade-demo.ts after Bitcoin confirmation
       bitcoinBlock: null as number | null,
       bitcoinTimestamp: null as string | null,
       mempoolLink: null as string | null,
@@ -348,6 +345,7 @@ import {
   verify as otsVerify,
   verifiers,
 } from "@lacrypta/typescript-opentimestamps";
+import { finalizeEvent } from "nostr-tools/pure";
 import { readFileSync, writeFileSync } from "fs";
 
 const INPUT_FILE = "demo-prepared.json";
@@ -406,12 +404,9 @@ async function upgradeProof(
       );
     }
 
-    // Save upgraded proof
+    // Save upgraded proof (kind:1040 event created later, after both proofs confirmed)
     const upgradedBytes = write(upgraded);
     wl.otsProofBase64 = Buffer.from(upgradedBytes).toString("base64");
-
-    // Update the OTS event content with the upgraded proof
-    wl.otsEvent = { ...wl.otsEvent, content: wl.otsProofBase64 };
 
     // Show info for mempool reference
     const proofInfo = info(upgraded);
@@ -466,9 +461,26 @@ async function main() {
     writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
 
     if (legOk && atkOk) {
+      // Create kind:1040 events now that proofs are Bitcoin-confirmed (C1 fix)
+      // Events are created HERE, not in prepare-demo.ts, because content must
+      // contain the final confirmed proof — creating earlier would require
+      // mutating content which invalidates the event signature.
+      const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
+      for (const wl of [prepared.legitimateWhitelist, prepared.attackerWhitelist]) {
+        wl.otsEvent = finalizeEvent({
+          kind: 1040,
+          content: wl.otsProofBase64,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [
+            ["e", wl.event.id, ""],
+            ["k", "1776"],
+          ],
+        }, identitySk);
+        console.log(`   Created kind:1040 for whitelist ${wl.event.id.slice(0, 8)}... (event ID: ${wl.otsEvent.id.slice(0, 8)}...)`);
+      }
       prepared.otsStatus = "confirmed";
       writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
-      console.log(`\nBoth proofs confirmed! Updated ${INPUT_FILE}`);
+      console.log(`\nBoth proofs confirmed! kind:1040 events created. Updated ${INPUT_FILE}`);
       console.log("\nYou can now run the demo:");
       console.log("   bun run demo");
       return true;
@@ -622,22 +634,22 @@ describe("IdentityStore", () => {
   });
 
   test("dispute period expires after configured duration (Scenario 7)", async () => {
-    const store = new IdentityStore(50); // 50ms
+    const store = new IdentityStore(100); // 100ms dispute period
     store.handleProfile("pubkeyA", "Chuck");
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toHaveLength(1);
     expect(store.getIdentity("pubkeyA")!.migrationStatus).toBe("accepted");
   });
 
   test("resolveIdentity links new key to old after acceptance (Scenario 5/6)", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     store.handleProfile("pubkeyA", "Chuck");
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("recoveryB")).toBe("pubkeyA");
   });
@@ -648,18 +660,18 @@ describe("IdentityStore", () => {
   });
 
   test("chain migration A→B→C (Scenario 14)", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     store.handleProfile("A", "Chuck");
     // A → B
     store.handleWhitelist("A", "B", "wl1", "ots1");
     store.handleMigration("B", "A", "wl1", "ots1", "mig1");
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("B")).toBe("A");
     // B → C
     store.handleWhitelist("B", "C", "wl2", "ots2");
     store.handleMigration("C", "B", "wl2", "ots2", "mig2");
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("C")).toBe("A"); // full chain
   });
@@ -839,7 +851,7 @@ export class IdentityStore {
 **Step 4: Run tests to verify they pass**
 
 Run: `cd prototype && bun test test/client/state.test.ts`
-Expected: 12 tests PASS
+Expected: 12+ tests PASS
 
 **Step 5: Commit**
 
@@ -944,6 +956,34 @@ describe("EventInterpreter", () => {
     expect(store.getIdentity(identityPubkey)!.whitelists).toHaveLength(1);
   });
 
+  test("C3: migration arriving before whitelist+OTS is buffered and replayed", async () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const identitySk = generateSecretKey();
+    const identityPubkey = getPublicKey(identitySk);
+    const recoverySk = generateSecretKey();
+    const recoveryPubkey = getPublicKey(recoverySk);
+    const provider = new MockOTSProvider();
+
+    const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
+
+    // Migration arrives FIRST — before whitelist and OTS
+    const log1 = interpreter.handleEvent(migration);
+    expect(log1).toContain("BUFFERED");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus ?? "none").toBe("none");
+
+    // Now whitelist arrives
+    interpreter.handleEvent(whitelist);
+    // Still buffered — no OTS yet
+    expect(store.getIdentity(identityPubkey)?.migrationStatus ?? "none").toBe("none");
+
+    // OTS arrives — completes the whitelist, replays the buffered migration
+    interpreter.handleEvent(ots);
+    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+  });
+
   test("detects competing migrations", async () => {
     const store = new IdentityStore();
     const interpreter = new EventInterpreter(store);
@@ -1000,6 +1040,9 @@ export class EventInterpreter {
   private otsMap = new Map<string, string>();
   // Whitelist event ID → { pubkey, recoveryPubkey } — pending OTS linkage
   private pendingWhitelists = new Map<string, { pubkey: string; recoveryPubkey: string }>();
+  // C3 fix: Buffer kind:1777 events that arrive before their referenced kind:1776+1040.
+  // Key: oldPubkey, Value: array of migration events waiting for whitelist registration.
+  private pendingMigrations = new Map<string, Event[]>();
 
   constructor(store: IdentityStore) {
     this.store = store;
@@ -1052,6 +1095,11 @@ export class EventInterpreter {
     const otsEventId = this.findOtsForWhitelist(event.id);
     if (otsEventId) {
       this.store.handleWhitelist(event.pubkey, recoveryPubkey, event.id, otsEventId);
+      // C3: Replay any buffered migrations that were waiting for this whitelist
+      const replayed = this.replayPendingMigrations(event.pubkey);
+      if (replayed.length > 0) {
+        return `WHITELIST ${this.nameOrShort(event.pubkey)} whitelisted ${this.short(recoveryPubkey)} (kind:1776)\n${replayed.join("\n")}`;
+      }
     } else {
       this.pendingWhitelists.set(event.id, { pubkey: event.pubkey, recoveryPubkey });
     }
@@ -1069,6 +1117,11 @@ export class EventInterpreter {
     if (pending) {
       this.store.handleWhitelist(pending.pubkey, pending.recoveryPubkey, attestedEventId, event.id);
       this.pendingWhitelists.delete(attestedEventId);
+      // C3: Replay any buffered migrations that were waiting for this whitelist+OTS
+      const replayed = this.replayPendingMigrations(pending.pubkey);
+      if (replayed.length > 0) {
+        return `OTS      kind:1040 attests ${attestedEventId.slice(0, 8)}...\n${replayed.join("\n")}`;
+      }
     }
 
     return `OTS      kind:1040 attests ${attestedEventId.slice(0, 8)}...`;
@@ -1082,6 +1135,24 @@ export class EventInterpreter {
       return `MIGRATION (invalid tags)`;
     }
 
+    // C3 fix: If the referenced whitelist isn't registered yet, buffer the migration
+    // and replay it when the whitelist + OTS arrive (out-of-order delivery).
+    const identity = this.store.getIdentity(oldPubkey);
+    const hasWhitelist = identity?.whitelists.some(
+      (w) => w.recoveryPubkey === event.pubkey && w.whitelistEventId === whitelistEventId
+    );
+    if (!hasWhitelist) {
+      if (!this.pendingMigrations.has(oldPubkey)) {
+        this.pendingMigrations.set(oldPubkey, []);
+      }
+      this.pendingMigrations.get(oldPubkey)!.push(event);
+      return `MIGRATION ${this.short(event.pubkey)} → ${this.nameOrShort(oldPubkey)} (BUFFERED — waiting for whitelist+OTS)`;
+    }
+
+    return this.applyMigration(event, oldPubkey, whitelistEventId, otsEventId);
+  }
+
+  private applyMigration(event: Event, oldPubkey: string, whitelistEventId: string, otsEventId: string): string {
     const statusBefore = this.store.getIdentity(oldPubkey)?.migrationStatus ?? "none";
     this.store.handleMigration(event.pubkey, oldPubkey, whitelistEventId, otsEventId, event.id);
     const statusAfter = this.store.getIdentity(oldPubkey)?.migrationStatus ?? "none";
@@ -1103,6 +1174,36 @@ export class EventInterpreter {
     return `MIGRATION ${this.short(event.pubkey)} → ${oldName} (status: ${statusAfter})`;
   }
 
+  /** C3: Replay buffered migrations after a whitelist is registered */
+  private replayPendingMigrations(identityPubkey: string): string[] {
+    const pending = this.pendingMigrations.get(identityPubkey);
+    if (!pending || pending.length === 0) return [];
+    const logs: string[] = [];
+    // Try each buffered migration — some may now match the registered whitelist
+    const remaining: Event[] = [];
+    for (const event of pending) {
+      const oldPubkey = event.tags.find((t) => t[0] === "p")?.[1];
+      const whitelistEventId = event.tags.find((t) => t[0] === "e")?.[1];
+      const otsEventId = event.tags.find((t) => t[0] === "proof")?.[1];
+      if (!oldPubkey || !whitelistEventId || !otsEventId) continue;
+      const identity = this.store.getIdentity(oldPubkey);
+      const hasWhitelist = identity?.whitelists.some(
+        (w) => w.recoveryPubkey === event.pubkey && w.whitelistEventId === whitelistEventId
+      );
+      if (hasWhitelist) {
+        logs.push(this.applyMigration(event, oldPubkey, whitelistEventId, otsEventId));
+      } else {
+        remaining.push(event);
+      }
+    }
+    if (remaining.length > 0) {
+      this.pendingMigrations.set(identityPubkey, remaining);
+    } else {
+      this.pendingMigrations.delete(identityPubkey);
+    }
+    return logs;
+  }
+
   private findOtsForWhitelist(whitelistEventId: string): string | null {
     for (const [otsId, wlId] of this.otsMap) {
       if (wlId === whitelistEventId) return otsId;
@@ -1115,7 +1216,7 @@ export class EventInterpreter {
 **Step 4: Run tests to verify they pass**
 
 Run: `cd prototype && bun test test/client/interpreter.test.ts`
-Expected: 5 tests PASS
+Expected: 7 tests PASS
 
 **Step 5: Commit**
 
@@ -1163,7 +1264,7 @@ function publishNote(interpreter: EventInterpreter, sk: Uint8Array, content: str
 describe("NIP-41 Scenarios", () => {
   // Scenario 1 + 5 + 7: Happy path whitelist → migration → dispute expires
   test("Scenario 1/5/7: full happy path migration lifecycle", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     const interpreter = new EventInterpreter(store);
     const identitySk = generateSecretKey();
     const identityPubkey = getPublicKey(identitySk);
@@ -1183,7 +1284,7 @@ describe("NIP-41 Scenarios", () => {
 
     expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
 
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toContain(identityPubkey);
     expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("accepted");
@@ -1209,7 +1310,7 @@ describe("NIP-41 Scenarios", () => {
 
   // Scenario 6: Successor publishes as old identity after acceptance
   test("Scenario 6: successor posts as old identity after migration accepted", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     const interpreter = new EventInterpreter(store);
     const identitySk = generateSecretKey();
     const identityPubkey = getPublicKey(identitySk);
@@ -1225,7 +1326,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots);
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id));
 
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
 
     // Now recovery key posts — should resolve to Chuck
@@ -1236,7 +1337,7 @@ describe("NIP-41 Scenarios", () => {
 
   // Scenario 8: Attacker with compromised key, competing migration, resolved by OTS
   test("Scenario 8: attacker competing migration resolved by earlier OTS", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     const interpreter = new EventInterpreter(store);
     const identitySk = generateSecretKey();
     const identityPubkey = getPublicKey(identitySk);
@@ -1275,7 +1376,7 @@ describe("NIP-41 Scenarios", () => {
     expect(store.getIdentity(identityPubkey)!.migrations[0].newPubkey).toBe(recoveryPubkey);
 
     // After dispute
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity(recoveryPubkey)).toBe(identityPubkey);
     expect(store.resolveIdentity(evilPubkey)).toBe(evilPubkey); // attacker not linked
@@ -1322,7 +1423,7 @@ describe("NIP-41 Scenarios", () => {
 
   // Scenario 12: recovery key compromised — attacker with actual whitelisted key wins
   test("Scenario 12: attacker with whitelisted recovery key wins (limitation)", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     const interpreter = new EventInterpreter(store);
     const identitySk = generateSecretKey();
     const identityPubkey = getPublicKey(identitySk);
@@ -1338,7 +1439,7 @@ describe("NIP-41 Scenarios", () => {
     // Attacker signs migration with the actual recovery key
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id));
 
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     // Migration accepted — we can't distinguish attacker from real owner here
     expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("accepted");
@@ -1366,9 +1467,33 @@ describe("NIP-41 Scenarios", () => {
     expect(store.getIdentity(identityPubkey)?.migrationStatus ?? "none").toBe("none");
   });
 
+  // Migration deduplication: same event published multiple times
+  test("Migration deduplication: duplicate kind:1777 is ignored", async () => {
+    const store = new IdentityStore(100);
+    const interpreter = new EventInterpreter(store);
+    const identitySk = generateSecretKey();
+    const identityPubkey = getPublicKey(identitySk);
+    const recoverySk = generateSecretKey();
+    const recoveryPubkey = getPublicKey(recoverySk);
+    const provider = new MockOTSProvider(1000);
+
+    const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
+    interpreter.handleEvent(whitelist);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    interpreter.handleEvent(ots);
+
+    const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
+    interpreter.handleEvent(migration);
+    // Same event again (relay duplicate)
+    interpreter.handleEvent(migration);
+
+    expect(store.getIdentity(identityPubkey)!.migrations).toHaveLength(1);
+    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+  });
+
   // Scenario 14: chain migration A → B → C
   test("Scenario 14: chain migration A → B → C", async () => {
-    const store = new IdentityStore(50);
+    const store = new IdentityStore(100);
     const interpreter = new EventInterpreter(store);
     const skA = generateSecretKey();
     const pkA = getPublicKey(skA);
@@ -1387,7 +1512,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots1);
     interpreter.handleEvent(createMigrationEvent(skB, pkA, wl1.id, ots1.id));
 
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity(pkB)).toBe(pkA);
 
@@ -1398,7 +1523,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots2);
     interpreter.handleEvent(createMigrationEvent(skC, pkB, wl2.id, ots2.id));
 
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 150));
     store.tick();
     // Full chain resolution: C → B → A
     expect(store.resolveIdentity(pkC)).toBe(pkA);
@@ -1414,7 +1539,7 @@ describe("NIP-41 Scenarios", () => {
 **Step 2: Run tests to verify they pass**
 
 Run: `cd prototype && bun test test/client/scenarios.test.ts`
-Expected: 9 tests PASS (may need adjustments to interpreter log format)
+Expected: 11 tests PASS (may need adjustments to interpreter log format)
 
 **Step 3: Run all tests**
 
@@ -1490,15 +1615,17 @@ function main() {
 
   // D3: kind:1776/1040 events may have old created_at (pre-prepared days before demo).
   // Use separate filters: recent for kind:0/1, no time limit for migration events.
+  // C2 fix: Do NOT filter kind:1776/1040/1777 by author — kind:1040 can be signed by
+  // anyone (third-party OTS service), kind:1777 is signed by the NEW key (not in
+  // watchPubkeys). Accept all migration events, categorize client-side.
   const filters: any[] = [];
   if (watchPubkeys.length > 0) {
     filters.push({ kinds: [0, 1], authors: watchPubkeys, since: Math.floor(Date.now() / 1000) - 3600 });
-    filters.push({ kinds: [1776, 1040, 1777], authors: watchPubkeys });
-    filters.push({ kinds: [1777], "#p": watchPubkeys });
   } else {
     filters.push({ kinds: [0, 1], since: Math.floor(Date.now() / 1000) - 3600 });
-    filters.push({ kinds: [1776, 1040, 1777] });
   }
+  // Migration events: accept ALL, no author filter, no time limit
+  filters.push({ kinds: [1776, 1040, 1777] });
 
   const sub = pool.subscribeMany(RELAYS, filters, {
     alreadyHaveEvent: (id) => {
@@ -1513,6 +1640,12 @@ function main() {
       // Cache kind:1040 OTS proofs for later OTS resolution
       if (event.kind === 1040) {
         otsProofCache.set(event.id, event.content);
+        // D2: Check if this kind:1040 attests a kind:1777 (migration OTS)
+        const attestedId = event.tags.find((t: string[]) => t[0] === "e")?.[1];
+        const attestedKind = event.tags.find((t: string[]) => t[0] === "k")?.[1];
+        if (attestedKind === "1777") {
+          log(`OTS      kind:1777 migration ${attestedId?.slice(0, 8)}... now has OTS attestation (D2 compliance)`);
+        }
       }
 
       // Rebroadcast kind:1777 (Scenario 11 defense)
@@ -1666,9 +1799,9 @@ The demo loads from `demo-prepared.json` (created by `prepare-demo.ts` + `upgrad
 
 import { getPublicKey, finalizeEvent } from "nostr-tools/pure";
 import { npubEncode, neventEncode } from "nostr-tools/nip19";
+import { hexToBytes } from "nostr-tools/utils";
 import { SimplePool } from "nostr-tools/pool";
 import { createMigrationEvent } from "./src/events";
-import { createOTSAttestation } from "./src/ots";
 import { RealOTSProvider } from "./src/ots-real";
 import { verifyMigration } from "./src/verify";
 import { info, read } from "@lacrypta/typescript-opentimestamps";
@@ -1796,15 +1929,17 @@ async function main() {
     console.log(`   Bitcoin attestation: ${prepared.legitimateWhitelist.bitcoinTimestamp}`);
   }
 
-  // ALSO submit fresh live OTS to show the pending flow
+  // ALSO submit fresh live OTS to show the pending flow (display only, NOT published)
   console.log("\n   Also submitting a FRESH live OTS (to show pending flow)...");
   const otsProvider = new RealOTSProvider();
-  const freshOts = await createOTSAttestation(legitimateWl, identitySk, otsProvider);
-  const freshOtsProof = new Uint8Array(Buffer.from(freshOts.content, "base64"));
-  const freshOtsInfo = info(read(freshOtsProof));
-  const calendarLines = freshOtsInfo.split("\n").filter((l) => l.includes("calendar") || l.includes("pending"));
+  // Stamp directly — don't wrap in kind:1040 (the confirmed kind:1040 is already published)
+  const freshDigest = hexToBytes(legitimateWl.id);
+  const freshProofBytes = await otsProvider.stamp(freshDigest);
+  const freshOtsInfo = info(read(freshProofBytes));
+  const calendarLines = freshOtsInfo.split("\n").filter((l: string) => l.includes("calendar") || l.includes("pending"));
   for (const line of calendarLines) console.log(`   ${line.trim()}`);
   console.log("   ^ This fresh proof is PENDING — contrast with the confirmed proof above.");
+  console.log("   (Not published as kind:1040 — the confirmed attestation is already on relays)");
 
   await waitForEnter("Press Enter for the attacker scenario...");
 
@@ -1961,7 +2096,7 @@ git commit -m "docs: complete README with all scenarios and client usage"
 
 | Check | Command | Expected |
 |---|---|---|
-| All tests pass | `bun test` | 25+ tests pass |
+| All tests pass | `bun test` | 28+ tests pass |
 | Client starts | `bun run client` | Connects to relays, syncs |
 | Demo loads prepared data | `bun run demo` | Shows "Loaded pre-prepared keypairs" |
 | Demo shows confirmed OTS | `bun run demo` | Shows Bitcoin timestamps and mempool links |
