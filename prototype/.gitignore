@@ -18,6 +18,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # demo keys (contain secret keys)
 demo-keys.json
 
+# demo OTS proof
+demo-ots-proof.b64
+
 # dotenv environment variable files
 .env
 .env.development.local

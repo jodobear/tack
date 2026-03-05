@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "test": "bun test",
-    "demo": "bun run demo.ts"
+    "demo": "bun run demo.ts",
+    "check-ots": "bun run check-ots.ts"
   },
   "devDependencies": {
     "@types/bun": "latest"

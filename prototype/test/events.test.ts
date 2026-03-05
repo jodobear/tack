@@ -40,7 +40,7 @@ describe("createMigrationEvent", () => {
     expect(migration.tags).toContainEqual(["p", identityPubkey]);
     expect(migration.tags).toContainEqual(["e", whitelist.id]);
     expect(migration.tags).toContainEqual(["proof", otsEventId]);
-    expect(migration.tags).toContainEqual(["alt", "pubkey migration event"]);
+    expect(migration.tags).toContainEqual(["alt", "key rotation event"]);
     expect(verifyEvent(migration)).toBe(true);
   });
 });

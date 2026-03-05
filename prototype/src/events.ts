@@ -42,7 +42,7 @@ export function createMigrationEvent(
         ["p", oldPubkey],
         ["e", whitelistEventId],
         ["proof", otsEventId],
-        ["alt", "pubkey migration event"],
+        ["alt", "key rotation event"],
       ],
     },
     recoverySk

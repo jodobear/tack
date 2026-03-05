@@ -79,8 +79,8 @@ async function main() {
     console.log(`   ${relay}`);
   }
 
-  // Step 3: Publish kind:0 profile
-  console.log("\n3. Publishing profile (kind:0)...");
+  // Step 3: Publish identity profile as "Chuck"
+  console.log("\n3. Publishing identity profile (kind:0) as 'Chuck'...");
   const profileEvent = finalizeEvent(
     {
       kind: 0,
@@ -96,8 +96,8 @@ async function main() {
   await publishToRelays(pool, profileEvent, "kind:0 profile");
   console.log(`   Profile: ${njump(identityNpub)}`);
 
-  // Step 4: Publish kind:1 "GM"
-  console.log("\n4. Publishing note (kind:1)...");
+  // Step 4: Publish kind:1 "GM" from identity
+  console.log("\n4. Publishing note (kind:1) from Chuck...");
   const noteEvent = finalizeEvent(
     {
       kind: 1,
@@ -111,10 +111,45 @@ async function main() {
   const noteNevent = neventEncode({ id: noteEvent.id, relays: RELAYS, author: identityPubkey, kind: 1 });
   console.log(`   Note: ${njump(noteNevent)}`);
 
-  await waitForEnter("Check the GM note, then press Enter to continue...");
+  // Step 5: Successor key publishes as "Not-Chuck" — a stranger
+  console.log("\n5. Publishing successor profile (kind:0) as 'Not-Chuck'...");
+  console.log("   This shows the recovery key is a SEPARATE identity before migration.");
+  const recoveryProfileEvent = finalizeEvent(
+    {
+      kind: 0,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: JSON.stringify({
+        name: "Not-Chuck",
+        about: "Recovery key — not yet linked to Chuck",
+      }),
+    },
+    recoverySk
+  );
+  await publishToRelays(pool, recoveryProfileEvent, "kind:0 recovery profile");
+  console.log(`   Not-Chuck profile: ${njump(recoveryNpub)}`);
 
-  // Step 5: Publish kind:1776 whitelist + OTS
-  console.log("\n5. Creating whitelist event (kind:1776)...");
+  // Successor posts a note — appears under "Not-Chuck", not "Chuck"
+  console.log("\n   Not-Chuck posts a note...");
+  const recoveryNoteEvent = finalizeEvent(
+    {
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: "GM! It's me Chuck",
+    },
+    recoverySk
+  );
+  await publishToRelays(pool, recoveryNoteEvent, "kind:1 note from recovery key");
+  const recoveryNoteNevent = neventEncode({ id: recoveryNoteEvent.id, relays: RELAYS, author: recoveryPubkey, kind: 1 });
+  console.log(`   Note: ${njump(recoveryNoteNevent)}`);
+  console.log("   ^ This note appears under 'Not-Chuck' — the recovery key cannot claim Chuck's identity yet.");
+
+  await waitForEnter("Verify both profiles on njump, then press Enter...");
+
+  // Step 6: Publish kind:1776 whitelist + OTS
+  console.log("\n6. Creating whitelist event (kind:1776)...");
+  console.log("   Chuck's identity key pre-commits to the recovery key.");
   const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
   await publishToRelays(pool, whitelist, "kind:1776 whitelist");
   const whitelistNevent = neventEncode({ id: whitelist.id, relays: RELAYS, author: identityPubkey, kind: 1776 });
@@ -126,29 +161,35 @@ async function main() {
   const otsEvent = await createOTSAttestation(whitelist, identitySk, otsProvider);
   await publishToRelays(pool, otsEvent, "kind:1040 OTS attestation");
 
-  // Show OTS info
-  const otsProofBytes = new Uint8Array(Buffer.from(otsEvent.content, "base64"));
+  // Show OTS info and save proof for later checking
+  const otsProofBase64 = otsEvent.content;
+  const otsProofBytes = new Uint8Array(Buffer.from(otsProofBase64, "base64"));
   const otsTimestamp = read(otsProofBytes);
   console.log("\n   OTS proof details:");
   const otsInfo = info(otsTimestamp);
-  // Extract calendar URLs from info output
-  const calendarLines = otsInfo.split("\n").filter((l) => l.includes("calendar"));
+  const calendarLines = otsInfo.split("\n").filter((l) => l.includes("calendar") || l.includes("pending"));
   for (const line of calendarLines) {
     console.log(`   ${line.trim()}`);
   }
   console.log(`   OTS attestation event: ${njump(neventEncode({ id: otsEvent.id, relays: RELAYS, author: identityPubkey, kind: 1040 }))}`);
-  console.log("\n   The OTS proof is PENDING — it will be confirmed in the next Bitcoin block (~10-60 min).");
+  console.log("\n   The OTS proof is PENDING — will be anchored to Bitcoin in ~10-60 min.");
+  console.log(`\n   To check OTS status later:\n   bun run check-ots.ts ${otsProofBase64.slice(0, 40)}... --poll`);
+
+  // Save OTS proof to file for convenient checking
+  writeFileSync("demo-ots-proof.b64", otsProofBase64);
+  console.log("   OTS proof saved to: demo-ots-proof.b64");
 
   await waitForEnter("Press Enter to proceed with migration...");
 
-  // Step 6: Publish kind:1777 migration
-  console.log("\n6. Creating migration event (kind:1777)...");
+  // Step 7: Publish kind:1777 migration
+  console.log("\n7. Creating migration event (kind:1777)...");
+  console.log("   The recovery key claims Chuck's identity.");
   const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, otsEvent.id);
   await publishToRelays(pool, migration, "kind:1777 migration");
   const migrationNevent = neventEncode({ id: migration.id, relays: RELAYS, author: recoveryPubkey, kind: 1777 });
   console.log(`   Migration event: ${njump(migrationNevent)}`);
-  console.log(`   Old identity: ${identityNpub}`);
-  console.log(`   New identity: ${recoveryNpub}`);
+  console.log(`   Old identity (Chuck): ${identityNpub}`);
+  console.log(`   New identity (was Not-Chuck): ${recoveryNpub}`);
 
   // Verify
   console.log("\n   Running verification...");
@@ -156,18 +197,32 @@ async function main() {
   console.log(`   Valid: ${result.valid}`);
   if (result.reason) console.log(`   Reason: ${result.reason}`);
   if (!result.valid && result.reason?.includes("OTS")) {
-    console.log("   (Expected — OTS proof needs Bitcoin block confirmation before it can be verified)");
+    console.log("   (Expected — OTS proof needs Bitcoin block confirmation before full verification)");
   }
 
   // Summary
   console.log("\n=== Summary ===\n");
-  console.log(`   Identity (old): ${identityNpub}`);
-  console.log(`   Recovery (new): ${recoveryNpub}`);
-  console.log(`   Profile:        ${njump(identityNpub)}`);
-  console.log(`   GM note:        ${njump(noteNevent)}`);
-  console.log(`   Whitelist:      ${njump(whitelistNevent)}`);
-  console.log(`   Migration:      ${njump(migrationNevent)}`);
-  console.log(`   Keys file:      ${keysFile}`);
+  console.log(`   Chuck (old identity):     ${identityNpub}`);
+  console.log(`   Not-Chuck (new identity): ${recoveryNpub}`);
+  console.log(`   Chuck's profile:          ${njump(identityNpub)}`);
+  console.log(`   Not-Chuck's profile:      ${njump(recoveryNpub)}`);
+  console.log(`   Chuck's GM note:          ${njump(noteNevent)}`);
+  console.log(`   Not-Chuck's GM note:      ${njump(recoveryNoteNevent)}`);
+  console.log(`   Whitelist (kind:1776):    ${njump(whitelistNevent)}`);
+  console.log(`   Migration (kind:1777):    ${njump(migrationNevent)}`);
+  console.log(`   Keys file:                ${keysFile}`);
+  console.log(`   OTS proof:                demo-ots-proof.b64`);
+  console.log(`\n   Check OTS confirmation:`);
+  console.log(`   bun run check-ots.ts "$(cat demo-ots-proof.b64)" --poll`);
+
+  console.log("\n=== What Happens Next ===\n");
+  console.log("   Without a NIP-41 client, the migration event is just data on relays.");
+  console.log("   A NIP-41 client would:");
+  console.log("   1. See the kind:1777 event and start a 21-day dispute period");
+  console.log("   2. Wait for the OTS proof to confirm (Bitcoin block)");
+  console.log("   3. Check for competing migrations during the dispute period");
+  console.log("   4. After the dispute period, auto-update follow lists");
+  console.log("   5. Show Not-Chuck's future posts under Chuck's identity");
 
   // Cleanup
   pool.close(RELAYS);
