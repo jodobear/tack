@@ -4,11 +4,13 @@
 
 **Goal:** Build a CLI client daemon and an expanded demo that together demonstrate ALL 14 key rotation scenarios from `docs/design/nip41-scenarios.md` — including attacker competing migrations, dispute period enforcement, withholding defense, rebroadcast defense, and chain migration.
 
-**Architecture:** Two components:
+**Architecture:** Three components:
 
-1. **Client daemon** (`client.ts`) — subscribes to relays via `SimplePool.subscribeMany()`, maintains an `IdentityStore` state machine per identity, enforces 21-second dispute period (first-seen based), resolves competing migrations by OTS timestamp, rebroadcasts kind:1777 events. Prints a live log.
+1. **Demo preparation pipeline** (`prepare-demo.ts` + `upgrade-demo.ts`) — runs days before the demo. Generates keypairs, creates whitelist events, submits to OTS calendar servers, waits for Bitcoin confirmation, stores confirmed proofs with Bitcoin block references (viewable on mempool.space). This gives us both "live pending" and "confirmed with Bitcoin proof" OTS states during the demo.
 
-2. **Expanded demo** (`demo.ts`) — generates 4 keypairs (Chuck, Not-Chuck, Attacker, Evil-Chuck), publishes the full event sequence to real relays so the client daemon can process them.
+2. **Client daemon** (`client.ts`) — subscribes to relays via `SimplePool.subscribeMany()`, maintains an `IdentityStore` state machine per identity, enforces 21-second dispute period (first-seen based), resolves competing migrations by OTS timestamp, rebroadcasts kind:1777 events. Prints a live log.
+
+3. **Expanded demo** (`demo.ts`) — loads pre-prepared keys and confirmed OTS proofs from `demo-prepared.json`, publishes the full event sequence to real relays. Some scenarios use the pre-confirmed proofs (with mempool.space Bitcoin tx links), while others submit fresh live OTS to show the pending flow.
 
 **Tech Stack:** TypeScript, Bun, nostr-tools (SimplePool, nip19), existing prototype library (`src/verify.ts`, `src/ots.ts`, `src/ots-real.ts`), `@lacrypta/typescript-opentimestamps`
 
@@ -82,31 +84,405 @@ The prototype lives in `prototype/`. The library code in `prototype/src/` provid
 
 Note: The attacker doesn't need a separate keypair for signing kind:1776 — they use Chuck's compromised `identitySk`. They DO need a separate keypair (`evilSk`) for the successor that signs the kind:1777.
 
+### OTS Proof Strategy
+
+The demo uses two types of OTS proofs to show the complete lifecycle:
+
+| Type | Created | Used for | Shows |
+|---|---|---|---|
+| **Pre-confirmed** | Days before demo via `prepare-demo.ts` | Competing migration resolution (Scenario 8) | Real Bitcoin timestamps, mempool.space tx links |
+| **Live pending** | During demo | Fresh whitelist submission (Scenario 1) | OTS submission flow, calendar server response |
+
+**Data file:** `demo-prepared.json` — contains keypairs, pre-signed whitelist events, confirmed OTS proofs (base64), and Bitcoin block/tx references. Created by preparation pipeline, consumed by demo.
+
+### Preparation Timeline
+
+```
+Day -3+:  Run prepare-demo.ts
+          → Generates keypairs, creates whitelist events, submits to OTS
+          → Saves demo-prepared.json (OTS status: pending)
+
+Day -2:   Run upgrade-demo.ts --poll
+          → Polls OTS calendar servers for Bitcoin confirmation
+          → Updates demo-prepared.json (OTS status: confirmed)
+          → Shows mempool.space links for Bitcoin transactions
+
+Demo day: Run demo.ts
+          → Loads keypairs + confirmed proofs from demo-prepared.json
+          → Publishes events live, uses confirmed proofs for resolution
+          → Also submits a FRESH live OTS to show the pending flow
+```
+
 ### Demo Event Sequence
 
 ```
-Step 1:  Generate 4 keypairs (Chuck, Not-Chuck, Evil-Chuck — attacker uses Chuck's key)
-Step 2:  Connect to relays
-Step 3:  Chuck publishes kind:0 "Chuck"
-Step 4:  Chuck publishes kind:1 "GM"
-Step 5:  Not-Chuck publishes kind:0 "Not-Chuck" + kind:1 "GM! It's me Chuck"
-         → Shows: recovery key is a stranger (Scenario 4)
-         WAIT
-Step 6:  Chuck whitelists Not-Chuck (kind:1776) + OTS at T₁ + kind:1040
-         → Shows: pre-rotation commitment (Scenario 1)
-         WAIT
-Step 7:  Attacker whitelists Evil-Chuck (kind:1776 signed with identitySk) + OTS at T₂ + kind:1040
-         Attacker's Evil-Chuck publishes kind:1777 migration
-         → Shows: attacker tries to steal identity (Scenario 8)
-         WAIT
-Step 8:  Not-Chuck publishes kind:1777 migration (competing)
-         → Shows: real owner responds during dispute (Scenario 9)
-         → Client resolves: Not-Chuck wins (earlier OTS) (Scenario 8)
-         WAIT 21 seconds for dispute period
-Step 9:  Client auto-accepts Not-Chuck's migration (Scenario 7)
-         → Shows: dispute period enforcement
-Step 10: Not-Chuck publishes kind:0 "Chuck" + kind:1 "I'm back! Key rotated successfully."
-         → Shows: successor publishes as old identity (Scenario 6)
+PRE-DEMO: prepare-demo.ts already created:
+          - Chuck's keypair, Not-Chuck's keypair, Evil-Chuck's keypair
+          - kind:1776 whitelisting Not-Chuck (OTS confirmed at T₁ — Bitcoin proof exists)
+          - kind:1776 whitelisting Evil-Chuck (OTS confirmed at T₂ > T₁ — Bitcoin proof exists)
+
+Step 1:   Load pre-prepared keypairs from demo-prepared.json
+          Display npubs, show mempool.space links for confirmed OTS proofs
+Step 2:   Connect to relays
+Step 3:   Chuck publishes kind:0 "Chuck"
+Step 4:   Chuck publishes kind:1 "GM"
+Step 5:   Not-Chuck publishes kind:0 "Not-Chuck" + kind:1 "GM! It's me Chuck"
+          → Shows: recovery key is a stranger (Scenario 4)
+          WAIT
+Step 6:   Publish PRE-CONFIRMED kind:1776 + kind:1040 for Chuck→Not-Chuck
+          Show mempool.space link for Bitcoin attestation
+          ALSO submit a FRESH live OTS to show the pending flow (Scenario 1)
+          → Shows: pre-rotation commitment with real Bitcoin proof
+          WAIT
+Step 7:   Publish PRE-CONFIRMED kind:1776 + kind:1040 for Attacker→Evil-Chuck
+          Evil-Chuck publishes kind:1777 migration
+          → Shows: attacker tries to steal identity (Scenario 8)
+          WAIT
+Step 8:   Not-Chuck publishes kind:1777 migration (competing)
+          → Shows: real owner responds during dispute (Scenario 9)
+          → Client resolves: Not-Chuck wins (earlier OTS at T₁ < T₂) (Scenario 8)
+          → Resolution uses CONFIRMED Bitcoin timestamps, not mock data
+          WAIT 21 seconds for dispute period
+Step 9:   Client auto-accepts Not-Chuck's migration (Scenario 7)
+          → Shows: dispute period enforcement
+Step 10:  Not-Chuck publishes kind:0 "Chuck" + kind:1 "I'm back! Key rotated successfully."
+          → Shows: successor publishes as old identity (Scenario 6)
+```
+
+---
+
+### Task 0: Demo Preparation Pipeline
+
+Two scripts that run before demo day: `prepare-demo.ts` creates keypairs + whitelist events + submits to OTS calendar servers, `upgrade-demo.ts` polls until Bitcoin-confirmed and stores the confirmed proofs.
+
+**Files:**
+- Create: `prototype/prepare-demo.ts`
+- Create: `prototype/upgrade-demo.ts`
+- Modify: `prototype/package.json` (add `"prepare-demo"` and `"upgrade-demo"` scripts)
+- Modify: `prototype/.gitignore` (add `demo-prepared.json`)
+
+**Step 1: Write `prepare-demo.ts`**
+
+```typescript
+// prepare-demo.ts
+// Run this days before the demo to generate keypairs, whitelist events, and OTS proofs.
+// The OTS proofs start as PENDING and need Bitcoin confirmation via upgrade-demo.ts.
+
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { createWhitelistEvent } from "./src/events";
+import { createOTSAttestation } from "./src/ots";
+import { RealOTSProvider } from "./src/ots-real";
+import { writeFileSync, existsSync } from "fs";
+
+const OUTPUT_FILE = "demo-prepared.json";
+
+async function main() {
+  if (existsSync(OUTPUT_FILE)) {
+    console.error(`Error: ${OUTPUT_FILE} already exists.`);
+    console.error("Delete it first if you want to regenerate.");
+    process.exit(1);
+  }
+
+  console.log("=== NIP-41 Demo Preparation ===\n");
+
+  // Generate 3 keypairs
+  const identitySk = generateSecretKey();
+  const identityPubkey = getPublicKey(identitySk);
+  const recoverySk = generateSecretKey();
+  const recoveryPubkey = getPublicKey(recoverySk);
+  const evilSk = generateSecretKey();
+  const evilPubkey = getPublicKey(evilSk);
+
+  console.log("1. Generated keypairs:");
+  console.log(`   Chuck (identity):  ${npubEncode(identityPubkey)}`);
+  console.log(`   Not-Chuck (recovery): ${npubEncode(recoveryPubkey)}`);
+  console.log(`   Evil-Chuck (attacker): ${npubEncode(evilPubkey)}`);
+
+  const otsProvider = new RealOTSProvider();
+
+  // Create legitimate whitelist: Chuck → Not-Chuck
+  console.log("\n2. Creating legitimate whitelist (Chuck → Not-Chuck)...");
+  const legitimateWhitelist = createWhitelistEvent(identitySk, recoveryPubkey);
+  console.log(`   Whitelist event ID: ${legitimateWhitelist.id}`);
+
+  console.log("   Submitting to OTS calendar servers...");
+  const legitimateOts = await createOTSAttestation(
+    legitimateWhitelist,
+    identitySk,
+    otsProvider
+  );
+  console.log(`   OTS event ID: ${legitimateOts.id}`);
+  console.log("   OTS proof: PENDING (needs Bitcoin confirmation)");
+
+  // Wait 2 seconds to ensure distinct timestamps
+  console.log("\n   Waiting 2 seconds for timestamp separation...");
+  await new Promise((r) => setTimeout(r, 2000));
+
+  // Create attacker whitelist: Chuck → Evil-Chuck (signed with compromised identitySk)
+  console.log("\n3. Creating attacker whitelist (Chuck → Evil-Chuck)...");
+  const attackerWhitelist = createWhitelistEvent(identitySk, evilPubkey);
+  console.log(`   Whitelist event ID: ${attackerWhitelist.id}`);
+
+  console.log("   Submitting to OTS calendar servers...");
+  const attackerOts = await createOTSAttestation(
+    attackerWhitelist,
+    identitySk,
+    otsProvider
+  );
+  console.log(`   OTS event ID: ${attackerOts.id}`);
+  console.log("   OTS proof: PENDING (needs Bitcoin confirmation)");
+
+  // Save everything
+  const prepared = {
+    version: 1,
+    preparedAt: new Date().toISOString(),
+    otsStatus: "pending",
+    keys: {
+      identity: {
+        sk: Buffer.from(identitySk).toString("hex"),
+        pubkey: identityPubkey,
+        npub: npubEncode(identityPubkey),
+        nsec: nsecEncode(identitySk),
+      },
+      recovery: {
+        sk: Buffer.from(recoverySk).toString("hex"),
+        pubkey: recoveryPubkey,
+        npub: npubEncode(recoveryPubkey),
+        nsec: nsecEncode(recoverySk),
+      },
+      evil: {
+        sk: Buffer.from(evilSk).toString("hex"),
+        pubkey: evilPubkey,
+        npub: npubEncode(evilPubkey),
+        nsec: nsecEncode(evilSk),
+      },
+    },
+    legitimateWhitelist: {
+      event: legitimateWhitelist,
+      otsEvent: legitimateOts,
+      otsProofBase64: legitimateOts.content,
+      bitcoinBlock: null as number | null,
+      bitcoinTimestamp: null as string | null,
+      mempoolLink: null as string | null,
+    },
+    attackerWhitelist: {
+      event: attackerWhitelist,
+      otsEvent: attackerOts,
+      otsProofBase64: attackerOts.content,
+      bitcoinBlock: null as number | null,
+      bitcoinTimestamp: null as string | null,
+      mempoolLink: null as string | null,
+    },
+  };
+
+  writeFileSync(OUTPUT_FILE, JSON.stringify(prepared, null, 2));
+  console.log(`\n4. Saved to ${OUTPUT_FILE}`);
+
+  console.log("\n=== Next Steps ===\n");
+  console.log("   Wait for Bitcoin confirmation (typically 1-2 hours), then run:");
+  console.log("   bun run upgrade-demo");
+  console.log("");
+  console.log("   Or poll automatically:");
+  console.log("   bun run upgrade-demo -- --poll");
+}
+
+main().catch(console.error);
+```
+
+**Step 2: Write `upgrade-demo.ts`**
+
+```typescript
+// upgrade-demo.ts
+// Polls OTS calendar servers until both proofs are Bitcoin-confirmed.
+// Updates demo-prepared.json with confirmed proofs and Bitcoin block info.
+
+import {
+  read,
+  write,
+  upgrade,
+  canVerify,
+  canUpgrade,
+  info,
+  verify as otsVerify,
+  verifiers,
+} from "@lacrypta/typescript-opentimestamps";
+import { readFileSync, writeFileSync } from "fs";
+
+const INPUT_FILE = "demo-prepared.json";
+const POLL_INTERVAL_SECONDS = 60;
+
+interface PreparedWhitelist {
+  event: any;
+  otsEvent: any;
+  otsProofBase64: string;
+  bitcoinBlock: number | null;
+  bitcoinTimestamp: string | null;
+  mempoolLink: string | null;
+}
+
+async function upgradeProof(
+  label: string,
+  wl: PreparedWhitelist
+): Promise<boolean> {
+  const proofBytes = new Uint8Array(Buffer.from(wl.otsProofBase64, "base64"));
+  let timestamp = read(proofBytes);
+
+  if (canVerify(timestamp)) {
+    console.log(`   ${label}: Already CONFIRMED`);
+    return true;
+  }
+
+  if (!canUpgrade(timestamp)) {
+    console.log(`   ${label}: No pending leaves to upgrade`);
+    return false;
+  }
+
+  const { timestamp: upgraded, errors } = await upgrade(timestamp);
+  if (errors.length > 0) {
+    console.log(
+      `   ${label}: Upgrade errors: ${errors.map((e) => e.message).join(", ")}`
+    );
+  }
+
+  if (canVerify(upgraded)) {
+    // Confirmed! Extract Bitcoin attestation details
+    const { attestations } = await otsVerify(upgraded, verifiers);
+    const times = Object.keys(attestations)
+      .map(Number)
+      .filter((n) => !isNaN(n));
+
+    if (times.length > 0) {
+      const earliest = Math.min(...times);
+      wl.bitcoinTimestamp = new Date(earliest * 1000).toISOString();
+      // Note: OTS doesn't directly expose block height, but the timestamp
+      // corresponds to a specific Bitcoin block
+      console.log(
+        `   ${label}: CONFIRMED at ${wl.bitcoinTimestamp}`
+      );
+      console.log(
+        `   ${label}: Verifiers: ${Object.values(attestations).flat().join(", ")}`
+      );
+    }
+
+    // Save upgraded proof
+    const upgradedBytes = write(upgraded);
+    wl.otsProofBase64 = Buffer.from(upgradedBytes).toString("base64");
+
+    // Update the OTS event content with the upgraded proof
+    wl.otsEvent = { ...wl.otsEvent, content: wl.otsProofBase64 };
+
+    // Show info for mempool reference
+    const proofInfo = info(upgraded);
+    const bitcoinLines = proofInfo
+      .split("\n")
+      .filter((l) => l.includes("Bitcoin") || l.includes("bitcoin") || l.includes("block"));
+    for (const line of bitcoinLines) {
+      console.log(`   ${label}: ${line.trim()}`);
+    }
+
+    return true;
+  }
+
+  console.log(`   ${label}: Still PENDING...`);
+  // Save any partial upgrades
+  const partialBytes = write(upgraded);
+  wl.otsProofBase64 = Buffer.from(partialBytes).toString("base64");
+  return false;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const poll = args.includes("--poll");
+
+  let prepared: any;
+  try {
+    prepared = JSON.parse(readFileSync(INPUT_FILE, "utf-8"));
+  } catch {
+    console.error(`Error: Cannot read ${INPUT_FILE}`);
+    console.error("Run 'bun run prepare-demo' first.");
+    process.exit(1);
+  }
+
+  if (prepared.otsStatus === "confirmed") {
+    console.log("Both OTS proofs are already confirmed!");
+    console.log(
+      `   Legitimate: ${prepared.legitimateWhitelist.bitcoinTimestamp}`
+    );
+    console.log(
+      `   Attacker: ${prepared.attackerWhitelist.bitcoinTimestamp}`
+    );
+    return;
+  }
+
+  console.log("=== Upgrading OTS Proofs ===\n");
+
+  const attempt = async (): Promise<boolean> => {
+    const legOk = await upgradeProof("Legitimate", prepared.legitimateWhitelist);
+    const atkOk = await upgradeProof("Attacker", prepared.attackerWhitelist);
+
+    // Save progress after each attempt
+    writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
+
+    if (legOk && atkOk) {
+      prepared.otsStatus = "confirmed";
+      writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
+      console.log(`\nBoth proofs confirmed! Updated ${INPUT_FILE}`);
+      console.log("\nYou can now run the demo:");
+      console.log("   bun run demo");
+      return true;
+    }
+    return false;
+  };
+
+  if (await attempt()) return;
+
+  if (!poll) {
+    console.log("\nProofs not yet confirmed. Run with --poll to keep checking:");
+    console.log(`   bun run upgrade-demo -- --poll`);
+    return;
+  }
+
+  console.log(`\nPolling every ${POLL_INTERVAL_SECONDS}s...\n`);
+  while (true) {
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_SECONDS * 1000));
+    const now = new Date().toLocaleTimeString();
+    console.log(`[${now}] Checking...`);
+    if (await attempt()) return;
+  }
+}
+
+main().catch(console.error);
+```
+
+**Step 3: Update package.json scripts**
+
+Add to `prototype/package.json` scripts:
+```json
+"prepare-demo": "bun run prepare-demo.ts",
+"upgrade-demo": "bun run upgrade-demo.ts"
+```
+
+**Step 4: Update .gitignore**
+
+Add to `prototype/.gitignore`:
+```
+demo-prepared.json
+```
+
+**Step 5: Test the pipeline**
+
+Run: `cd prototype && bun run prepare-demo`
+Expected: Generates keys, creates whitelists, submits to OTS, saves `demo-prepared.json` with status "pending"
+
+Run: `cd prototype && bun run upgrade-demo`
+Expected: Shows "Still PENDING..." (needs Bitcoin confirmation). Use `--poll` for automatic polling.
+
+**Step 6: Commit**
+
+```bash
+git add prototype/prepare-demo.ts prototype/upgrade-demo.ts prototype/package.json prototype/.gitignore
+git commit -m "feat: demo preparation pipeline for pre-confirmed OTS proofs"
 ```
 
 ---
@@ -1011,7 +1387,7 @@ import { SimplePool } from "nostr-tools/pool";
 import { npubEncode } from "nostr-tools/nip19";
 import { IdentityStore } from "./src/client/state";
 import { EventInterpreter } from "./src/client/interpreter";
-import { MockOTSProvider } from "./src/ots";
+import { RealOTSProvider } from "./src/ots-real";
 
 const RELAYS = [
   "wss://relay.damus.io",
@@ -1050,6 +1426,8 @@ function main() {
 
   // Track competing migrations that need OTS resolution
   const pendingResolutions = new Map<string, ReturnType<typeof setTimeout>>();
+  // Cache kind:1040 event content (base64 OTS proofs) for OTS resolution
+  const otsProofCache = new Map<string, string>();
 
   const filters: any[] = [{ kinds: [0, 1, 1776, 1040, 1777] }];
   if (watchPubkeys.length > 0) {
@@ -1069,6 +1447,11 @@ function main() {
       const msg = interpreter.handleEvent(event);
       if (msg) log(msg);
 
+      // Cache kind:1040 OTS proofs for later OTS resolution
+      if (event.kind === 1040) {
+        otsProofCache.set(event.id, event.content);
+      }
+
       // Rebroadcast kind:1777 (Scenario 11 defense)
       if (event.kind === 1777) {
         pool.publish(RELAYS, event).catch(() => {});
@@ -1082,31 +1465,39 @@ function main() {
           const identity = store.getIdentity(oldPubkey);
           if (identity?.migrationStatus === "competing" && !pendingResolutions.has(oldPubkey)) {
             log("RESOLVING competing migrations by OTS timestamp...");
-            // Use MockOTSProvider for demo — in production would use RealOTSProvider
-            const provider = new MockOTSProvider();
             const timer = setTimeout(async () => {
-              // Compare OTS timestamps on the whitelist events
+              // Resolve using RealOTSProvider — extracts Bitcoin timestamps from kind:1040 proofs
+              const provider = new RealOTSProvider();
               const migrations = identity.migrations;
               let earliestWlId: string | null = null;
               let earliestTs = Infinity;
               for (const mig of migrations) {
-                const ts = await provider.extractTimestamp(
-                  new Uint8Array(Buffer.from("dummy"))
-                );
-                // In real implementation: fetch OTS proof from kind:1040, decode, compare
-                // For demo: use whitelist registeredAt as proxy
-                const wl = identity.whitelists.find(
-                  (w) => w.whitelistEventId === mig.whitelistEventId
-                );
-                if (wl && wl.registeredAt < earliestTs) {
-                  earliestTs = wl.registeredAt;
-                  earliestWlId = wl.whitelistEventId;
+                // Look up OTS proof from cached kind:1040 events
+                const otsContent = otsProofCache.get(mig.otsEventId);
+                if (otsContent) {
+                  const proofBytes = new Uint8Array(Buffer.from(otsContent, "base64"));
+                  const ts = await provider.extractTimestamp(proofBytes);
+                  if (ts !== null && ts < earliestTs) {
+                    earliestTs = ts;
+                    earliestWlId = mig.whitelistEventId;
+                  }
+                  log(`  OTS timestamp for ${npubEncode(mig.newPubkey).slice(0, 12)}...: ${ts ? new Date(ts * 1000).toISOString() : "pending"}`);
+                } else {
+                  // Fallback: use whitelist registeredAt as proxy when OTS is pending
+                  const wl = identity.whitelists.find(
+                    (w) => w.whitelistEventId === mig.whitelistEventId
+                  );
+                  if (wl && wl.registeredAt < earliestTs) {
+                    earliestTs = wl.registeredAt;
+                    earliestWlId = wl.whitelistEventId;
+                  }
+                  log(`  No confirmed OTS for ${npubEncode(mig.newPubkey).slice(0, 12)}... — using first-seen as fallback`);
                 }
               }
               if (earliestWlId) {
                 store.resolveCompeting(oldPubkey, earliestWlId);
                 const winner = identity.migrations[0];
-                log(`RESOLVED *** ${npubEncode(winner.newPubkey).slice(0, 12)}... wins (earlier whitelist) ***`);
+                log(`RESOLVED *** ${npubEncode(winner.newPubkey).slice(0, 12)}... wins (earlier OTS timestamp) ***`);
               }
               pendingResolutions.delete(oldPubkey);
             }, 500); // brief delay to collect both claims
@@ -1125,7 +1516,7 @@ function main() {
     const accepted = store.tick();
     for (const pubkey of accepted) {
       const identity = store.getIdentity(pubkey);
-      if (!identity?.migration) continue;
+      if (!identity?.migrations.length) continue;
       const name = identity.name ?? npubEncode(pubkey).slice(0, 12) + "...";
       const newKey = identity.migrations[0].newPubkey;
       log(`ACCEPTED *** ${name} migrated to ${npubEncode(newKey).slice(0, 12)}... — dispute period expired ***`);
@@ -1187,107 +1578,241 @@ git commit -m "feat(client): CLI daemon with competing migration resolution"
 
 ---
 
-### Task 5: Expanded Demo with Attacker Scenario
+### Task 5: Expanded Demo with Pre-Confirmed OTS and Attacker Scenario
 
-Update `demo.ts` to generate 4 keypairs and demonstrate the attacker scenario live on the network.
+Rewrite `demo.ts` to load pre-prepared keypairs and confirmed OTS proofs from `demo-prepared.json`, then demonstrate the full attacker scenario live on the network.
 
 **Files:**
 - Modify: `prototype/demo.ts`
 
 **Step 1: Rewrite demo.ts**
 
-The demo should follow the event sequence from the "Demo Event Sequence" section above. Key changes from current demo:
+The demo loads from `demo-prepared.json` (created by `prepare-demo.ts` + `upgrade-demo.ts`). Key changes:
 
-1. Generate 3 keypairs: Chuck (identity), Not-Chuck (recovery), Evil-Chuck (attacker successor)
-   - Attacker uses Chuck's `identitySk` (it's compromised)
-2. After whitelist+OTS step, add attacker whitelist+OTS+migration
-3. Then legitimate migration
-4. Wait for dispute period (21 seconds with countdown)
-5. After acceptance, Not-Chuck publishes as Chuck
+1. Load keypairs from `demo-prepared.json` instead of generating fresh ones
+2. Load pre-confirmed whitelist events + OTS proofs
+3. Show mempool.space Bitcoin tx links for confirmed proofs
+4. ALSO submit a fresh live OTS to show the pending flow
+5. Attacker scenario uses pre-confirmed proofs for real OTS resolution
 
 ```typescript
-// demo.ts — key additions to existing demo
+// demo.ts — complete rewrite loading from demo-prepared.json
 
-// New keypair generation (add after recoverySk):
-const evilSk = generateSecretKey();
-const evilPubkey = getPublicKey(evilSk);
-const evilNpub = npubEncode(evilPubkey);
+import { getPublicKey, finalizeEvent } from "nostr-tools/pure";
+import { npubEncode, neventEncode } from "nostr-tools/nip19";
+import { SimplePool } from "nostr-tools/pool";
+import { createMigrationEvent } from "./src/events";
+import { createOTSAttestation } from "./src/ots";
+import { RealOTSProvider } from "./src/ots-real";
+import { verifyMigration } from "./src/verify";
+import { info, read } from "@lacrypta/typescript-opentimestamps";
+import * as readline from "readline";
+import { readFileSync, existsSync } from "fs";
 
-// Save all keys
-writeFileSync(keysFile, JSON.stringify({
-  identity: { pubkey: identityPubkey, npub: identityNpub, nsec: nsecEncode(identitySk) },
-  recovery: { pubkey: recoveryPubkey, npub: recoveryNpub, nsec: nsecEncode(recoverySk) },
-  evil: { pubkey: evilPubkey, npub: evilNpub, nsec: nsecEncode(evilSk) },
-}, null, 2));
+const RELAYS = [
+  "wss://relay.damus.io",
+  "wss://nos.lol",
+  "wss://relay.nostr.band",
+];
 
-// After step 6 (whitelist + OTS), add:
+const PREPARED_FILE = "demo-prepared.json";
 
-// Step 7: Attacker scenario
-console.log("\n7. ATTACKER SCENARIO");
-console.log("   Attacker has compromised Chuck's key!");
-console.log("   Attacker whitelists Evil-Chuck and attempts migration...\n");
-
-const attackerWhitelist = createWhitelistEvent(identitySk, evilPubkey);
-await publishToRelays(pool, attackerWhitelist, "kind:1776 ATTACKER whitelist");
-const attackerWhitelistNevent = neventEncode({
-  id: attackerWhitelist.id, relays: RELAYS, author: identityPubkey, kind: 1776,
-});
-console.log(`   Attacker whitelist: ${njump(attackerWhitelistNevent)}`);
-
-const attackerOts = await createOTSAttestation(attackerWhitelist, identitySk, otsProvider);
-await publishToRelays(pool, attackerOts, "kind:1040 ATTACKER OTS");
-
-// Evil-Chuck publishes migration
-const evilMigration = createMigrationEvent(evilSk, identityPubkey, attackerWhitelist.id, attackerOts.id);
-await publishToRelays(pool, evilMigration, "kind:1777 ATTACKER migration");
-const evilMigrationNevent = neventEncode({
-  id: evilMigration.id, relays: RELAYS, author: evilPubkey, kind: 1777,
-});
-console.log(`   Attacker migration: ${njump(evilMigrationNevent)}`);
-console.log(`   Evil-Chuck: ${evilNpub}`);
-
-await waitForEnter("The attacker has struck! Press Enter for Chuck to respond...");
-
-// Step 8: Legitimate migration
-console.log("\n8. LEGITIMATE OWNER RESPONDS");
-console.log("   Not-Chuck (real recovery key) publishes competing migration...");
-const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, otsEvent.id);
-await publishToRelays(pool, migration, "kind:1777 LEGITIMATE migration");
-console.log("   Two competing claims! Client must resolve by OTS timestamp.");
-console.log("   Chuck's whitelist was timestamped EARLIER → Not-Chuck wins.");
-
-await waitForEnter("Press Enter to wait 21 seconds for dispute period...");
-
-// Step 9: Dispute period countdown
-console.log("\n9. DISPUTE PERIOD (21 seconds)");
-for (let i = 21; i > 0; i--) {
-  process.stdout.write(`\r   ${i} seconds remaining...  `);
-  await new Promise((r) => setTimeout(r, 1000));
+function waitForEnter(message = "Press Enter to continue..."): Promise<void> {
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    rl.question(`\n   ${message}`, () => { rl.close(); resolve(); });
+  });
 }
-console.log("\r   Dispute period expired!        ");
 
-// Step 10: Post-migration identity continuity
-console.log("\n10. IDENTITY CONTINUITY");
-console.log("    Not-Chuck is now Chuck. Publishing as the old identity...\n");
+function njump(nevent: string): string {
+  return `https://njump.me/${nevent}`;
+}
 
-// Not-Chuck updates profile to Chuck
-const newProfileEvent = finalizeEvent({
-  kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
-  content: JSON.stringify({ name: "Chuck", about: "Key rotated successfully via NIP-41" }),
-}, recoverySk);
-await publishToRelays(pool, newProfileEvent, "kind:0 profile (as Chuck, from new key)");
+async function publishToRelays(pool: SimplePool, event: any, label: string): Promise<void> {
+  const results = await Promise.allSettled(pool.publish(RELAYS, event));
+  const ok = results.filter((r) => r.status === "fulfilled").length;
+  const fail = results.filter((r) => r.status === "rejected").length;
+  console.log(`   Published ${label} to ${ok}/${RELAYS.length} relays${fail ? ` (${fail} failed)` : ""}`);
+}
 
-const postMigrationNote = finalizeEvent({
-  kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
-  content: "I'm back! Key rotated successfully. This note is from my new key but I'm still Chuck.",
-}, recoverySk);
-await publishToRelays(pool, postMigrationNote, "kind:1 note (as Chuck, from new key)");
-const postMigNevent = neventEncode({
-  id: postMigrationNote.id, relays: RELAYS, author: recoveryPubkey, kind: 1
-});
-console.log(`    Note: ${njump(postMigNevent)}`);
-console.log("    ^ NIP-41 clients would show this under Chuck's identity.");
-console.log("    ^ Non-NIP-41 clients show it as Not-Chuck (a stranger).");
+async function main() {
+  // Load pre-prepared data
+  if (!existsSync(PREPARED_FILE)) {
+    console.error(`Error: ${PREPARED_FILE} not found.`);
+    console.error("Run 'bun run prepare-demo' first, then 'bun run upgrade-demo' after Bitcoin confirmation.");
+    process.exit(1);
+  }
+
+  const prepared = JSON.parse(readFileSync(PREPARED_FILE, "utf-8"));
+
+  if (prepared.otsStatus !== "confirmed") {
+    console.error(`Warning: OTS proofs are not yet confirmed (status: ${prepared.otsStatus}).`);
+    console.error("Run 'bun run upgrade-demo --poll' to wait for Bitcoin confirmation.");
+    console.error("Continuing anyway — OTS resolution will use event order as fallback.\n");
+  }
+
+  console.log("=== NIP-41 Key Migration Demo ===");
+  console.log("   Live on the Nostr network with real OpenTimestamps\n");
+
+  // Step 1: Load pre-prepared keypairs
+  const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
+  const identityPubkey = prepared.keys.identity.pubkey;
+  const identityNpub = prepared.keys.identity.npub;
+  const recoverySk = new Uint8Array(Buffer.from(prepared.keys.recovery.sk, "hex"));
+  const recoveryPubkey = prepared.keys.recovery.pubkey;
+  const recoveryNpub = prepared.keys.recovery.npub;
+  const evilSk = new Uint8Array(Buffer.from(prepared.keys.evil.sk, "hex"));
+  const evilPubkey = prepared.keys.evil.pubkey;
+  const evilNpub = prepared.keys.evil.npub;
+
+  console.log("1. Loaded pre-prepared keypairs:");
+  console.log(`   Chuck (identity):    ${identityNpub}`);
+  console.log(`   Not-Chuck (recovery): ${recoveryNpub}`);
+  console.log(`   Evil-Chuck (attacker): ${evilNpub}`);
+
+  if (prepared.otsStatus === "confirmed") {
+    console.log("\n   Pre-confirmed OTS proofs:");
+    console.log(`   Legitimate whitelist: ${prepared.legitimateWhitelist.bitcoinTimestamp}`);
+    console.log(`   Attacker whitelist:   ${prepared.attackerWhitelist.bitcoinTimestamp}`);
+    if (prepared.legitimateWhitelist.mempoolLink) {
+      console.log(`   Bitcoin tx (legitimate): ${prepared.legitimateWhitelist.mempoolLink}`);
+    }
+    if (prepared.attackerWhitelist.mempoolLink) {
+      console.log(`   Bitcoin tx (attacker):   ${prepared.attackerWhitelist.mempoolLink}`);
+    }
+  }
+
+  // Step 2: Connect to relays
+  console.log("\n2. Connecting to relays...");
+  const pool = new SimplePool();
+  for (const relay of RELAYS) console.log(`   ${relay}`);
+
+  // Step 3: Chuck publishes profile
+  console.log("\n3. Publishing Chuck's profile (kind:0)...");
+  const profileEvent = finalizeEvent({
+    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+    content: JSON.stringify({ name: "Chuck", about: "NIP-41 key migration demo identity" }),
+  }, identitySk);
+  await publishToRelays(pool, profileEvent, "kind:0 profile");
+  console.log(`   Profile: ${njump(identityNpub)}`);
+
+  // Step 4: Chuck posts GM
+  console.log("\n4. Chuck posts GM (kind:1)...");
+  const noteEvent = finalizeEvent({
+    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: "GM",
+  }, identitySk);
+  await publishToRelays(pool, noteEvent, "kind:1 note");
+
+  // Step 5: Not-Chuck is a stranger
+  console.log("\n5. Not-Chuck publishes as a SEPARATE identity (Scenario 4)...");
+  const recoveryProfileEvent = finalizeEvent({
+    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+    content: JSON.stringify({ name: "Not-Chuck", about: "Recovery key — not yet linked to Chuck" }),
+  }, recoverySk);
+  await publishToRelays(pool, recoveryProfileEvent, "kind:0 recovery profile");
+  const recoveryNoteEvent = finalizeEvent({
+    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
+    content: "GM! It's me Chuck",
+  }, recoverySk);
+  await publishToRelays(pool, recoveryNoteEvent, "kind:1 note from recovery key");
+  console.log("   ^ This note appears under 'Not-Chuck' — a stranger. No migration yet.");
+
+  await waitForEnter("Verify both profiles on njump, then press Enter...");
+
+  // Step 6: Publish PRE-CONFIRMED whitelist + OTS for Chuck→Not-Chuck
+  console.log("\n6. Publishing PRE-CONFIRMED whitelist (Chuck → Not-Chuck)...");
+  console.log("   This whitelist was created and OTS-confirmed before the demo.");
+  const legitimateWl = prepared.legitimateWhitelist.event;
+  const legitimateOts = prepared.legitimateWhitelist.otsEvent;
+  await publishToRelays(pool, legitimateWl, "kind:1776 whitelist (pre-confirmed)");
+  await publishToRelays(pool, legitimateOts, "kind:1040 OTS attestation (Bitcoin-confirmed)");
+  if (prepared.legitimateWhitelist.bitcoinTimestamp) {
+    console.log(`   Bitcoin attestation: ${prepared.legitimateWhitelist.bitcoinTimestamp}`);
+  }
+
+  // ALSO submit fresh live OTS to show the pending flow
+  console.log("\n   Also submitting a FRESH live OTS (to show pending flow)...");
+  const otsProvider = new RealOTSProvider();
+  const freshOts = await createOTSAttestation(legitimateWl, identitySk, otsProvider);
+  const freshOtsProof = new Uint8Array(Buffer.from(freshOts.content, "base64"));
+  const freshOtsInfo = info(read(freshOtsProof));
+  const calendarLines = freshOtsInfo.split("\n").filter((l) => l.includes("calendar") || l.includes("pending"));
+  for (const line of calendarLines) console.log(`   ${line.trim()}`);
+  console.log("   ^ This fresh proof is PENDING — contrast with the confirmed proof above.");
+
+  await waitForEnter("Press Enter for the attacker scenario...");
+
+  // Step 7: Attacker scenario with PRE-CONFIRMED OTS
+  console.log("\n7. ATTACKER SCENARIO (Scenario 8)");
+  console.log("   Attacker has compromised Chuck's key!");
+  console.log("   Publishing attacker's PRE-CONFIRMED whitelist + OTS...\n");
+  const attackerWl = prepared.attackerWhitelist.event;
+  const attackerOts = prepared.attackerWhitelist.otsEvent;
+  await publishToRelays(pool, attackerWl, "kind:1776 ATTACKER whitelist (pre-confirmed)");
+  await publishToRelays(pool, attackerOts, "kind:1040 ATTACKER OTS (Bitcoin-confirmed)");
+  if (prepared.attackerWhitelist.bitcoinTimestamp) {
+    console.log(`   Attacker's Bitcoin attestation: ${prepared.attackerWhitelist.bitcoinTimestamp}`);
+  }
+
+  // Evil-Chuck publishes migration
+  const evilMigration = createMigrationEvent(evilSk, identityPubkey, attackerWl.id, attackerOts.id);
+  await publishToRelays(pool, evilMigration, "kind:1777 ATTACKER migration");
+  console.log(`   Evil-Chuck: ${evilNpub}`);
+
+  await waitForEnter("The attacker has struck! Press Enter for Chuck to respond...");
+
+  // Step 8: Legitimate migration
+  console.log("\n8. LEGITIMATE OWNER RESPONDS (Scenario 9)");
+  console.log("   Not-Chuck publishes competing migration...");
+  const migration = createMigrationEvent(recoverySk, identityPubkey, legitimateWl.id, legitimateOts.id);
+  await publishToRelays(pool, migration, "kind:1777 LEGITIMATE migration");
+  console.log("   Two competing claims! Client resolves by Bitcoin-confirmed OTS timestamp.");
+  console.log("   Chuck's whitelist was timestamped EARLIER → Not-Chuck wins.");
+
+  await waitForEnter("Press Enter to wait 21 seconds for dispute period...");
+
+  // Step 9: Dispute period countdown
+  console.log("\n9. DISPUTE PERIOD (21 seconds — Scenario 7)");
+  for (let i = 21; i > 0; i--) {
+    process.stdout.write(`\r   ${i} seconds remaining...  `);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  console.log("\r   Dispute period expired!        ");
+
+  // Step 10: Post-migration identity continuity
+  console.log("\n10. IDENTITY CONTINUITY (Scenario 6)");
+  console.log("    Not-Chuck is now Chuck. Publishing as the old identity...\n");
+  const newProfileEvent = finalizeEvent({
+    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+    content: JSON.stringify({ name: "Chuck", about: "Key rotated successfully via NIP-41" }),
+  }, recoverySk);
+  await publishToRelays(pool, newProfileEvent, "kind:0 profile (as Chuck, from new key)");
+  const postMigrationNote = finalizeEvent({
+    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
+    content: "I'm back! Key rotated successfully. This note is from my new key but I'm still Chuck.",
+  }, recoverySk);
+  await publishToRelays(pool, postMigrationNote, "kind:1 note (as Chuck, from new key)");
+  console.log("    ^ NIP-41 clients would show this under Chuck's identity.");
+  console.log("    ^ Non-NIP-41 clients show it as Not-Chuck (a stranger).");
+
+  // Summary with all links
+  console.log("\n=== Summary ===\n");
+  console.log(`   Chuck (old key):      ${identityNpub}`);
+  console.log(`   Not-Chuck (new key):  ${recoveryNpub}`);
+  console.log(`   Evil-Chuck (attacker): ${evilNpub}`);
+  if (prepared.legitimateWhitelist.bitcoinTimestamp) {
+    console.log(`\n   Legitimate OTS: ${prepared.legitimateWhitelist.bitcoinTimestamp}`);
+  }
+  if (prepared.attackerWhitelist.bitcoinTimestamp) {
+    console.log(`   Attacker OTS:   ${prepared.attackerWhitelist.bitcoinTimestamp}`);
+  }
+  console.log("\n   Result: Not-Chuck wins — earlier Bitcoin-attested whitelist.");
+
+  pool.close(RELAYS);
+  console.log("\n   Done. Relay connections closed.\n");
+}
+
+main().catch(console.error);
 ```
 
 **Step 2: Run all tests**
@@ -1352,15 +1877,27 @@ git commit -m "docs: complete README with all scenarios and client usage"
 
 ## Verification Checklist
 
+### Preparation Pipeline (days before demo)
+
+| Check | Command | Expected |
+|---|---|---|
+| Prepare runs | `bun run prepare-demo` | Creates `demo-prepared.json` with pending OTS |
+| Upgrade runs | `bun run upgrade-demo` | Shows "Still PENDING..." |
+| Upgrade confirms | `bun run upgrade-demo -- --poll` | Eventually shows "CONFIRMED", updates `demo-prepared.json` |
+| Prepared file has Bitcoin timestamps | `cat demo-prepared.json \| jq '.legitimateWhitelist.bitcoinTimestamp'` | Non-null ISO timestamp |
+
+### Demo Day
+
 | Check | Command | Expected |
 |---|---|---|
 | All tests pass | `bun test` | 25+ tests pass |
 | Client starts | `bun run client` | Connects to relays, syncs |
-| Demo runs | `bun run demo` | All 10 steps complete |
+| Demo loads prepared data | `bun run demo` | Shows "Loaded pre-prepared keypairs" |
+| Demo shows confirmed OTS | `bun run demo` | Shows Bitcoin timestamps and mempool links |
+| Demo shows live pending OTS | `bun run demo` | Shows fresh OTS submission with "PENDING" |
 | Client sees demo events | Run both | Client logs all events |
 | Competing migration detected | Run both | Client logs COMPETING |
-| OTS resolution | Run both | Client resolves winner |
+| OTS resolution with Bitcoin proof | Run both | Client resolves winner using confirmed timestamps |
 | Dispute period expires | Wait 21s | Client logs ACCEPTED |
 | Post-migration identity | After acceptance | Notes show as Chuck |
-| Check OTS | `bun run check-ots "$(cat demo-ots-proof.b64)"` | Shows pending/confirmed |
 | Ctrl+C state dump | Kill client | Final identity state printed |
