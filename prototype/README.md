@@ -13,10 +13,23 @@ Proof-of-concept implementation of [NIP-41 (#829)](https://github.com/nostr-prot
 
 ```bash
 bun install
-bun test
-bun run demo              # uses mock OTS
-bun run demo --real-ots   # uses real OTS calendar servers
+bun test        # run test suite (uses mock OTS, no network)
+bun run demo    # interactive demo on the live Nostr network
 ```
+
+## Demo
+
+The demo runs an interactive NIP-41 key migration on the real Nostr network:
+
+1. Generates an identity ("Chuck") and a recovery keypair
+2. Publishes a profile and a "GM" note — verifiable on njump.me
+3. Publishes a `kind:1776` whitelist event and timestamps it via real OTS calendar servers
+4. Publishes a `kind:1777` migration event from the recovery key
+5. Runs verification (OTS proof will be pending until Bitcoin block confirmation)
+
+Keys are saved to `demo-keys.json` (gitignored).
+
+Relays: `relay.damus.io`, `nos.lol`, `relay.nostr.band`
 
 ## Project Structure
 
@@ -25,14 +38,7 @@ bun run demo --real-ots   # uses real OTS calendar servers
 - `src/ots-real.ts` — Real OTS provider using calendar servers and Bitcoin attestation
 - `src/verify.ts` — Migration verification and competing migration resolution
 - `test/` — Test suite covering happy path, rejection cases, and competing migrations
-- `demo.ts` — CLI demo of the full lifecycle
-
-## OTS Providers
-
-Two OTS providers implement the same `OTSProvider` interface:
-
-- **MockOTSProvider** (default) — deterministic fake proofs for testing and fast demos
-- **RealOTSProvider** (`--real-ots`) — submits to real OTS calendar servers. The proof is initially *pending*; it needs a Bitcoin block confirmation (~1-2 hours) before it can be verified.
+- `demo.ts` — Interactive demo on the live Nostr network
 
 ## Spec Reference
 

@@ -31,7 +31,6 @@ These are separate NIPs for separate use cases. Each event kind has one clear me
 
 ## Technical
 
-- always use hzrd/applesauce as TS Nostr library
 - always use bun
 
 ## Phases
