@@ -1,0 +1,21 @@
+{
+  "name": "prototype",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "bun test",
+    "demo": "bun run demo.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@lacrypta/typescript-opentimestamps": "^0.1.0",
+    "@noble/hashes": "^2.0.1",
+    "nostr-tools": "^2.23.3"
+  }
+}
