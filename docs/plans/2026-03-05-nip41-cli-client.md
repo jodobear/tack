@@ -208,6 +208,10 @@ If a client already has a confirmed kind:1040 for a kind:1776 event, any subsequ
 
 A paranoid user may publish multiple kind:1777 events referencing the same kind:1776 and kind:1040 — broadcasting widely so no relay drops it. These are logically the same migration claim. Deduplication is by `(newPubkey, whitelistEventId)`, not by event ID. What matters for the competition model is the kind:1776 (with its kind:1040) and the kind:1040 for the kind:1777, not how many times the kind:1777 was published.
 
+### D9: `relays` tag on kind:1777 follows spec SHOULD (optional)
+
+The spec says the `relays` tag "SHOULD list relays where both kind:1776 and kind:1040 events can be found." SHOULD (RFC 2119) means recommended but not required — valid reasons to omit may exist. Our `createMigrationEvent` takes `relays?: string[]` as optional. In practice, callers should always pass relays (our demo and CLI do), but we don't enforce it at the type level because the spec doesn't mandate it. Client-side validation should not reject a kind:1777 missing the `relays` tag.
+
 ---
 
 ### Task -1: Library Fixes (Spec Compliance)
