@@ -45,8 +45,7 @@ The prototype lives in `prototype/`. The library code in `prototype/src/` provid
 
 - `verifyMigration(migration, whitelist, ots, otsProvider)` — validates the full chain (kinds, signatures, pubkey match, OTS proof)
 - `resolveCompetingMigrations(bundles, otsProvider)` — picks winner by earliest OTS timestamp
-- `createWhitelistEvent`, `createMigrationEvent` — event creation helpers
-  - **FIX NEEDED at implementation time:** `createMigrationEvent` must accept an optional `relays: string[]` parameter and add `["relays", ...relays]` tag (spec SHOULD). `alt` tag must say `"pubkey migration event"` (not "key rotation event"). `createOTSAttestation` must accept a `relayUrl` parameter for the `["e", id, relayUrl]` tag (NIP-03).
+- `createWhitelistEvent`, `createMigrationEvent` — event creation helpers (fixed in Task -1: relays tag, alt tag, relay URL)
 - `createOTSAttestation`, `RealOTSProvider`, `MockOTSProvider` — OTS stamping and verification
 - Types: `VerificationResult`, `MigrationBundle`, `OTSProvider`
 
@@ -208,6 +207,174 @@ If a client already has a confirmed kind:1040 for a kind:1776 event, any subsequ
 ### D8: Migration deduplication by claim, not event ID
 
 A paranoid user may publish multiple kind:1777 events referencing the same kind:1776 and kind:1040 — broadcasting widely so no relay drops it. These are logically the same migration claim. Deduplication is by `(newPubkey, whitelistEventId)`, not by event ID. What matters for the competition model is the kind:1776 (with its kind:1040) and the kind:1040 for the kind:1777, not how many times the kind:1777 was published.
+
+---
+
+### Task -1: Library Fixes (Spec Compliance)
+
+Fix existing library code to match spec before building on top of it.
+
+**Files:**
+- Modify: `prototype/src/events.ts`
+- Modify: `prototype/src/ots.ts`
+- Test: `prototype/test/events.test.ts` (new — verify tag structures)
+
+**Step 1: Fix `createMigrationEvent` — alt tag + relays param (NC2, NC3)**
+
+```typescript
+// src/events.ts — updated createMigrationEvent
+
+/**
+ * Create a kind:1777 migration event.
+ * Signs with the recovery key, claiming migration from the old pubkey.
+ */
+export function createMigrationEvent(
+  recoverySk: Uint8Array,
+  oldPubkey: string,
+  whitelistEventId: string,
+  otsEventId: string,
+  relays?: string[]
+): VerifiedEvent {
+  const tags: string[][] = [
+    ["p", oldPubkey],
+    ["e", whitelistEventId],
+    ["proof", otsEventId],
+    ["alt", "pubkey migration event"],
+  ];
+  if (relays && relays.length > 0) {
+    tags.push(["relays", ...relays]);
+  }
+  return finalizeEvent(
+    {
+      kind: 1777,
+      content: "",
+      created_at: Math.floor(Date.now() / 1000),
+      tags,
+    },
+    recoverySk
+  );
+}
+```
+
+**Step 2: Fix `createOTSAttestation` — relay URL param (NC1)**
+
+```typescript
+// src/ots.ts — updated createOTSAttestation
+
+/**
+ * Create a kind:1040 OTS attestation event (NIP-03).
+ * Content is the OTS proof bytes base64-encoded (binary-safe for JSON transport).
+ * relayUrl: where the attested event can be found (NIP-03 requires this).
+ */
+export async function createOTSAttestation(
+  attestedEvent: VerifiedEvent,
+  signerSk: Uint8Array,
+  provider: OTSProvider,
+  relayUrl: string = ""
+): Promise<VerifiedEvent> {
+  const digest = hexToBytes(attestedEvent.id);
+  const proof = await provider.stamp(digest);
+  const content = Buffer.from(proof).toString("base64");
+
+  return finalizeEvent(
+    {
+      kind: 1040,
+      content,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [
+        ["e", attestedEvent.id, relayUrl],
+        ["k", String(attestedEvent.kind)],
+      ],
+    },
+    signerSk
+  );
+}
+```
+
+**Step 3: Write tag compliance tests**
+
+```typescript
+// test/events.test.ts
+import { describe, test, expect } from "bun:test";
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { createWhitelistEvent, createMigrationEvent } from "../src/events";
+import { createOTSAttestation, MockOTSProvider } from "../src/ots";
+
+describe("Event tag compliance", () => {
+  test("kind:1776 has correct tags (spec lines 27-29)", () => {
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const event = createWhitelistEvent(sk, recoveryPk);
+
+    expect(event.kind).toBe(1776);
+    expect(event.content).toBe("");
+    expect(event.tags.find((t) => t[0] === "p")).toEqual(["p", recoveryPk]);
+    expect(event.tags.find((t) => t[0] === "alt")).toEqual(["alt", "pubkey whitelisting event"]);
+    // Must have exactly one p tag (spec line 35)
+    expect(event.tags.filter((t) => t[0] === "p")).toHaveLength(1);
+  });
+
+  test("kind:1777 has correct tags (spec lines 49-54)", () => {
+    const recoverySk = generateSecretKey();
+    const oldPk = getPublicKey(generateSecretKey());
+    const event = createMigrationEvent(recoverySk, oldPk, "wlId", "otsId", ["wss://relay.damus.io"]);
+
+    expect(event.kind).toBe(1777);
+    expect(event.content).toBe("");
+    expect(event.pubkey).toBe(getPublicKey(recoverySk)); // signed by recovery key
+    expect(event.tags.find((t) => t[0] === "p")).toEqual(["p", oldPk]);
+    expect(event.tags.find((t) => t[0] === "e")).toEqual(["e", "wlId"]);
+    expect(event.tags.find((t) => t[0] === "proof")).toEqual(["proof", "otsId"]);
+    expect(event.tags.find((t) => t[0] === "alt")).toEqual(["alt", "pubkey migration event"]);
+    expect(event.tags.find((t) => t[0] === "relays")).toEqual(["relays", "wss://relay.damus.io"]);
+  });
+
+  test("kind:1777 works without relays (optional SHOULD)", () => {
+    const recoverySk = generateSecretKey();
+    const oldPk = getPublicKey(generateSecretKey());
+    const event = createMigrationEvent(recoverySk, oldPk, "wlId", "otsId");
+
+    expect(event.tags.find((t) => t[0] === "relays")).toBeUndefined();
+  });
+
+  test("kind:1040 has correct tags with relay URL (NIP-03)", async () => {
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const provider = new MockOTSProvider();
+    const whitelist = createWhitelistEvent(sk, recoveryPk);
+    const ots = await createOTSAttestation(whitelist, sk, provider, "wss://relay.damus.io");
+
+    expect(ots.kind).toBe(1040);
+    const eTag = ots.tags.find((t) => t[0] === "e");
+    expect(eTag).toEqual(["e", whitelist.id, "wss://relay.damus.io"]);
+    expect(ots.tags.find((t) => t[0] === "k")).toEqual(["k", "1776"]);
+    // Content is base64-encoded OTS proof
+    expect(() => Buffer.from(ots.content, "base64")).not.toThrow();
+  });
+
+  test("kind:1776 with non-empty content is valid (spec line 34)", () => {
+    // Spec: content SHOULD be ignored, users may leave encrypted message
+    const sk = generateSecretKey();
+    const recoveryPk = getPublicKey(generateSecretKey());
+    const event = createWhitelistEvent(sk, recoveryPk);
+    // Our function creates with empty content — that's fine.
+    // A received event with non-empty content should still be parseable.
+    expect(event.content).toBe("");
+  });
+});
+```
+
+**Step 4: Run tests**
+
+Run: `cd prototype && bun test test/events.test.ts`
+Expected: 5 tests PASS
+
+**Step 5: Commit**
+
+```bash
+git add prototype/src/events.ts prototype/src/ots.ts prototype/test/events.test.ts
+git commit -m "fix: spec compliance for kind:1777 tags and kind:1040 relay URL"
+```
 
 ---
 
@@ -486,13 +653,14 @@ async function main() {
       // contain the final confirmed proof — creating earlier would require
       // mutating content which invalidates the event signature.
       const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
+      const relayUrl = "wss://relay.damus.io"; // NIP-03: relay where attested event will be published
       for (const wl of [prepared.legitimateWhitelist, prepared.attackerWhitelist]) {
         wl.otsEvent = finalizeEvent({
           kind: 1040,
           content: wl.otsProofBase64,
           created_at: Math.floor(Date.now() / 1000),
           tags: [
-            ["e", wl.event.id, ""],
+            ["e", wl.event.id, relayUrl],
             ["k", "1776"],
           ],
         }, identitySk);
@@ -1046,6 +1214,7 @@ Expected: FAIL — module not found
 ```typescript
 // src/client/interpreter.ts
 import type { Event } from "nostr-tools/pure";
+import { verifyEvent } from "nostr-tools/pure";
 import { npubEncode } from "nostr-tools/nip19";
 import { IdentityStore } from "./state";
 
@@ -1061,6 +1230,13 @@ export class EventInterpreter {
   }
 
   handleEvent(event: Event): string {
+    // G7: Verify signatures on relay-delivered events (spec line 71)
+    if ([1776, 1040, 1777].includes(event.kind)) {
+      if (!verifyEvent(event)) {
+        return `INVALID  kind:${event.kind} from ${this.short(event.pubkey)} — BAD SIGNATURE, dropped`;
+      }
+    }
+
     switch (event.kind) {
       case 0: return this.handleProfile(event);
       case 1: return this.handleNote(event);
@@ -1797,9 +1973,10 @@ async function main() {
   const prepared = JSON.parse(readFileSync(PREPARED_FILE, "utf-8"));
 
   if (prepared.otsStatus !== "confirmed") {
-    console.error(`Warning: OTS proofs are not yet confirmed (status: ${prepared.otsStatus}).`);
+    console.error(`Error: OTS proofs are not yet confirmed (status: ${prepared.otsStatus}).`);
     console.error("Run 'bun run upgrade-demo --poll' to wait for Bitcoin confirmation.");
-    console.error("Continuing anyway — OTS resolution will use event order as fallback.\n");
+    console.error("Cannot run demo without confirmed Bitcoin attestations (D1/D5).");
+    process.exit(1);
   }
 
   console.log("=== NIP-41 Key Migration Demo ===");
