@@ -1,6 +1,10 @@
 // upgrade-demo.ts
-// Polls OTS calendar servers until both proofs are Bitcoin-confirmed.
-// Updates demo-prepared.json with confirmed proofs and Bitcoin block info.
+// Polls OTS calendar servers until proofs are Bitcoin-confirmed.
+// Processes all demo-prepared-*.json files.
+//
+// Usage:
+//   bun run upgrade-demo              # check once
+//   bun run upgrade-demo -- --poll    # poll until all confirmed
 
 import {
   read,
@@ -13,9 +17,8 @@ import {
   verifiers,
 } from "@lacrypta/typescript-opentimestamps";
 import { finalizeEvent } from "nostr-tools/pure";
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync, writeFileSync, readdirSync } from "fs";
 
-const INPUT_FILE = "demo-prepared.json";
 const POLL_INTERVAL_SECONDS = 60;
 
 interface PreparedWhitelist {
@@ -25,6 +28,16 @@ interface PreparedWhitelist {
   bitcoinBlock: number | null;
   bitcoinTimestamp: string | null;
   mempoolLink: string | null;
+}
+
+function findDemoFiles(): string[] {
+  return readdirSync(".")
+    .filter((f) => f.match(/^demo-prepared-\d+\.json$/))
+    .sort((a, b) => {
+      const na = parseInt(a.match(/\d+/)![0]);
+      const nb = parseInt(b.match(/\d+/)![0]);
+      return na - nb;
+    });
 }
 
 async function upgradeProof(
@@ -52,7 +65,6 @@ async function upgradeProof(
   }
 
   if (canVerify(upgraded)) {
-    // Confirmed! Extract Bitcoin attestation details
     const { attestations } = await otsVerify(upgraded, verifiers);
     const times = Object.keys(attestations)
       .map(Number)
@@ -61,21 +73,15 @@ async function upgradeProof(
     if (times.length > 0) {
       const earliest = Math.min(...times);
       wl.bitcoinTimestamp = new Date(earliest * 1000).toISOString();
-      // Note: OTS doesn't directly expose block height, but the timestamp
-      // corresponds to a specific Bitcoin block
-      console.log(
-        `   ${label}: CONFIRMED at ${wl.bitcoinTimestamp}`
-      );
+      console.log(`   ${label}: CONFIRMED at ${wl.bitcoinTimestamp}`);
       console.log(
         `   ${label}: Verifiers: ${Object.values(attestations).flat().join(", ")}`
       );
     }
 
-    // Save upgraded proof (kind:1040 event created later, after both proofs confirmed)
     const upgradedBytes = write(upgraded);
     wl.otsProofBase64 = Buffer.from(upgradedBytes).toString("base64");
 
-    // Show info for mempool reference
     const proofInfo = info(upgraded);
     const bitcoinLines = proofInfo
       .split("\n")
@@ -88,9 +94,53 @@ async function upgradeProof(
   }
 
   console.log(`   ${label}: Still PENDING...`);
-  // Save any partial upgrades
   const partialBytes = write(upgraded);
   wl.otsProofBase64 = Buffer.from(partialBytes).toString("base64");
+  return false;
+}
+
+async function upgradeFile(file: string): Promise<boolean> {
+  let prepared: any;
+  try {
+    prepared = JSON.parse(readFileSync(file, "utf-8"));
+  } catch {
+    console.log(`   Cannot read ${file}, skipping`);
+    return false;
+  }
+
+  if (prepared.otsStatus === "confirmed") {
+    console.log(`   ${file}: Already confirmed (${prepared.legitimateWhitelist.bitcoinTimestamp})`);
+    return true;
+  }
+
+  console.log(`   ${file}:`);
+  const legOk = await upgradeProof("  Legitimate", prepared.legitimateWhitelist);
+  const atkOk = await upgradeProof("  Attacker", prepared.attackerWhitelist);
+
+  // Save progress after each attempt
+  writeFileSync(file, JSON.stringify(prepared, null, 2));
+
+  if (legOk && atkOk) {
+    // Create kind:1040 events now that proofs are Bitcoin-confirmed (C1 fix)
+    const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
+    const relayUrl = "wss://relay.damus.io";
+    for (const wl of [prepared.legitimateWhitelist, prepared.attackerWhitelist]) {
+      wl.otsEvent = finalizeEvent({
+        kind: 1040,
+        content: wl.otsProofBase64,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [
+          ["e", wl.event.id, relayUrl],
+          ["k", "1776"],
+        ],
+      }, identitySk);
+    }
+    prepared.otsStatus = "confirmed";
+    writeFileSync(file, JSON.stringify(prepared, null, 2));
+    console.log(`   ${file}: CONFIRMED — kind:1040 events created`);
+    return true;
+  }
+
   return false;
 }
 
@@ -98,69 +148,34 @@ async function main() {
   const args = process.argv.slice(2);
   const poll = args.includes("--poll");
 
-  let prepared: any;
-  try {
-    prepared = JSON.parse(readFileSync(INPUT_FILE, "utf-8"));
-  } catch {
-    console.error(`Error: Cannot read ${INPUT_FILE}`);
+  const files = findDemoFiles();
+  if (files.length === 0) {
+    console.error("No demo-prepared-*.json files found.");
     console.error("Run 'bun run prepare-demo' first.");
     process.exit(1);
   }
 
-  if (prepared.otsStatus === "confirmed") {
-    console.log("Both OTS proofs are already confirmed!");
-    console.log(
-      `   Legitimate: ${prepared.legitimateWhitelist.bitcoinTimestamp}`
-    );
-    console.log(
-      `   Attacker: ${prepared.attackerWhitelist.bitcoinTimestamp}`
-    );
-    return;
-  }
-
-  console.log("=== Upgrading OTS Proofs ===\n");
+  console.log(`=== Upgrading OTS Proofs (${files.length} set${files.length > 1 ? "s" : ""}) ===\n`);
 
   const attempt = async (): Promise<boolean> => {
-    const legOk = await upgradeProof("Legitimate", prepared.legitimateWhitelist);
-    const atkOk = await upgradeProof("Attacker", prepared.attackerWhitelist);
-
-    // Save progress after each attempt
-    writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
-
-    if (legOk && atkOk) {
-      // Create kind:1040 events now that proofs are Bitcoin-confirmed (C1 fix)
-      // Events are created HERE, not in prepare-demo.ts, because content must
-      // contain the final confirmed proof — creating earlier would require
-      // mutating content which invalidates the event signature.
-      const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
-      const relayUrl = "wss://relay.damus.io"; // NIP-03: relay where attested event will be published
-      for (const wl of [prepared.legitimateWhitelist, prepared.attackerWhitelist]) {
-        wl.otsEvent = finalizeEvent({
-          kind: 1040,
-          content: wl.otsProofBase64,
-          created_at: Math.floor(Date.now() / 1000),
-          tags: [
-            ["e", wl.event.id, relayUrl],
-            ["k", "1776"],
-          ],
-        }, identitySk);
-        console.log(`   Created kind:1040 for whitelist ${wl.event.id.slice(0, 8)}... (event ID: ${wl.otsEvent.id.slice(0, 8)}...)`);
-      }
-      prepared.otsStatus = "confirmed";
-      writeFileSync(INPUT_FILE, JSON.stringify(prepared, null, 2));
-      console.log(`\nBoth proofs confirmed! kind:1040 events created. Updated ${INPUT_FILE}`);
-      console.log("\nYou can now run the demo:");
-      console.log("   bun run demo");
-      return true;
+    let allConfirmed = true;
+    for (const file of files) {
+      const ok = await upgradeFile(file);
+      if (!ok) allConfirmed = false;
     }
-    return false;
+    if (allConfirmed) {
+      console.log(`\nAll ${files.length} set${files.length > 1 ? "s" : ""} confirmed! Run the demo with:`);
+      console.log("   bun run demo           # uses set 1");
+      console.log("   bun run demo -- 3      # uses set 3");
+    }
+    return allConfirmed;
   };
 
   if (await attempt()) return;
 
   if (!poll) {
-    console.log("\nProofs not yet confirmed. Run with --poll to keep checking:");
-    console.log(`   bun run upgrade-demo -- --poll`);
+    console.log("\nNot all proofs confirmed yet. Run with --poll to keep checking:");
+    console.log("   bun run upgrade-demo -- --poll");
     return;
   }
 

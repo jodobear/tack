@@ -1,4 +1,8 @@
-// demo.ts — complete rewrite loading from demo-prepared.json
+// demo.ts — interactive NIP-41 demo loading from demo-prepared-N.json
+//
+// Usage:
+//   bun run demo           # uses set 1 (demo-prepared-1.json)
+//   bun run demo -- 3      # uses set 3
 
 import { getPublicKey, finalizeEvent } from "nostr-tools/pure";
 import { npubEncode, neventEncode } from "nostr-tools/nip19";
@@ -17,7 +21,8 @@ const RELAYS = [
   "wss://relay.nostr.band",
 ];
 
-const PREPARED_FILE = "demo-prepared.json";
+const setNumber = parseInt(process.argv[2] || "1", 10);
+const PREPARED_FILE = `demo-prepared-${setNumber}.json`;
 
 function waitForEnter(message = "Press Enter to continue..."): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -42,6 +47,7 @@ async function main() {
   if (!existsSync(PREPARED_FILE)) {
     console.error(`Error: ${PREPARED_FILE} not found.`);
     console.error("Run 'bun run prepare-demo' first, then 'bun run upgrade-demo' after Bitcoin confirmation.");
+    console.error(`(Looking for set ${setNumber} — use 'bun run demo -- N' to pick a different set)`);
     process.exit(1);
   }
 
@@ -54,7 +60,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log("=== NIP-41 Key Migration Demo ===");
+  console.log(`=== NIP-41 Key Migration Demo (set ${setNumber}) ===`);
   console.log("   Live on the Nostr network with real OpenTimestamps\n");
 
   // Step 1: Load pre-prepared keypairs

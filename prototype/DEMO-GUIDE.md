@@ -30,7 +30,7 @@ bun test
 |------|-------|----------------|
 | `test/events.test.ts` | 5 | kind:1776/1777/1040 tag structure per spec |
 | `test/ots.test.ts` | 2 | OTS stamping + attestation creation |
-| `test/ots-real.test.ts` | 1 | Real OTS calendar server (network) |
+| `test/ots-real.test.ts` | 2 | Real OTS calendar server (network), prints calendar URLs for verification |
 | `test/verify.test.ts` | 9 | Migration verification + competing resolution |
 | `test/client/state.test.ts` | 13 | IdentityStore state machine |
 | `test/client/interpreter.test.ts` | 6 | EventInterpreter (Nostr event → state) |
@@ -56,7 +56,18 @@ This covers:
 - **Scenario 14** — Chain migration A → B → C
 - **D8** — Deduplication by (newPubkey, whitelistEventId)
 
-### Step 5: Run state machine tests
+### Step 5: Verify real OTS submission
+
+```bash
+bun test test/ots-real.test.ts
+```
+
+This submits a random digest to real OTS calendar servers and prints:
+- The digest hex
+- Which calendar servers accepted the submission (e.g. `alice.btc.calendar.opentimestamps.org`)
+- A link to https://opentimestamps.org for manual verification
+
+### Step 6: Run state machine tests
 
 ```bash
 bun test test/client/state.test.ts
@@ -83,66 +94,53 @@ This publishes real events to Nostr relays with Bitcoin-attested OTS proofs.
 
 ### Day Before Demo
 
-#### Step 6: Generate keys and submit to OTS
+#### Step 7: Generate keys and submit to OTS
+
+Prepare multiple demo sets so you have spares (each set has unique keys and OTS proofs):
 
 ```bash
 cd prototype/
-bun run prepare-demo
+bun run prepare-demo -- 5       # prepare 5 sets
 ```
 
-**What happens:**
+**What happens per set:**
 1. Generates 3 keypairs: Chuck (identity), Not-Chuck (recovery), Evil-Chuck (attacker)
 2. Creates 2 whitelist events (Chuck→Not-Chuck, Chuck→Evil-Chuck)
-3. Submits both to OTS calendar servers
-4. Saves everything to `demo-prepared.json` (gitignored)
+3. Submits both to OTS calendar servers (2 second gap for distinct timestamps)
+4. Saves to `demo-prepared-1.json` through `demo-prepared-5.json` (gitignored)
 
-**Expected output:**
-```
-=== NIP-41 Demo Preparation ===
+Existing sets are skipped — safe to run again if you want to add more.
 
-1. Generated keypairs:
-   Chuck (identity):  npub1...
-   Not-Chuck (recovery): npub1...
-   Evil-Chuck (attacker): npub1...
-
-2. Creating legitimate whitelist (Chuck → Not-Chuck)...
-   Whitelist event ID: abc123...
-   Submitting to OTS calendar servers...
-   OTS proof: PENDING (needs Bitcoin confirmation)
-
-3. Creating attacker whitelist (Chuck → Evil-Chuck)...
-   ...
-
-4. Saved to demo-prepared.json
-```
-
-#### Step 7: Wait for Bitcoin confirmation
+#### Step 8: Wait for Bitcoin confirmation
 
 ```bash
 bun run upgrade-demo -- --poll
 ```
 
 **What happens:**
+- Processes ALL `demo-prepared-*.json` files
 - Polls OTS calendar servers every 60 seconds
-- When both proofs are Bitcoin-confirmed, creates kind:1040 events
-- Updates `demo-prepared.json` with confirmed proofs and timestamps
+- When both proofs in a set are Bitcoin-confirmed, creates kind:1040 events
+- Saves progress after each poll (safe to interrupt and resume)
 
 **Expected:** After ~1-2 hours (1 Bitcoin block):
 ```
-=== Upgrading OTS Proofs ===
+=== Upgrading OTS Proofs (5 sets) ===
 
-   Legitimate: CONFIRMED at 2026-03-05T...
-   Attacker: CONFIRMED at 2026-03-05T...
-   Created kind:1040 for whitelist abc123...
+   demo-prepared-1.json:
+     Legitimate: CONFIRMED at 2026-03-05T...
+     Attacker: CONFIRMED at 2026-03-05T...
+   demo-prepared-1.json: CONFIRMED — kind:1040 events created
+   ...
 
-Both proofs confirmed! kind:1040 events created.
+All 5 sets confirmed! Run the demo with:
+   bun run demo           # uses set 1
+   bun run demo -- 3      # uses set 3
 ```
-
-**Verify:** Check that `demo-prepared.json` has `"otsStatus": "confirmed"`.
 
 ### Demo Day
 
-#### Step 8: Start the client daemon (Terminal 1)
+#### Step 9: Start the client daemon (Terminal 1)
 
 ```bash
 cd prototype/
@@ -160,12 +158,15 @@ bun run client
 The client subscribes to all kind:0, kind:1, kind:1776, kind:1040, and kind:1777 events.
 Leave this running.
 
-#### Step 9: Run the interactive demo (Terminal 2)
+#### Step 10: Run the interactive demo (Terminal 2)
 
 ```bash
 cd prototype/
-bun run demo
+bun run demo              # uses set 1 (demo-prepared-1.json)
+bun run demo -- 3         # uses set 3 (demo-prepared-3.json)
 ```
+
+Each set can only be used once (keys are published to relays). Use a different set number for each demo run.
 
 **The demo walks through 10 steps interactively (press Enter between each):**
 
@@ -182,14 +183,14 @@ bun run demo
 | 9 | 42-second dispute period countdown | Client ticks, then `ACCEPTED *** Chuck migrated to Not-Chuck ***` |
 | 10 | Post-migration identity continuity | New notes from recovery key show as Chuck |
 
-#### Step 10: Verify on njump
+#### Step 11: Verify on njump
 
 During the demo, njump links are printed for each profile. Open them in a browser to see:
 - Chuck's profile and notes
 - Not-Chuck as a separate identity (before migration)
 - After migration: NIP-41-aware clients would merge these identities
 
-#### Step 11: Check client shutdown state
+#### Step 12: Check client shutdown state
 
 Press `Ctrl+C` in the client terminal. It prints:
 
@@ -229,10 +230,12 @@ This confirms the migration was accepted and the identity graph is correct.
 
 ## Troubleshooting
 
-**`demo-prepared.json not found`** — Run `bun run prepare-demo` first.
+**`demo-prepared-N.json not found`** — Run `bun run prepare-demo -- N` first.
 
 **`OTS proofs are not yet confirmed`** — Run `bun run upgrade-demo -- --poll` and wait for Bitcoin confirmation.
 
 **Client not seeing events** — Relays may be slow. The demo has built-in delays. If events don't appear, check relay connectivity.
 
 **Tests show different count** — Make sure you're running from the `prototype/` directory, not the project root.
+
+**Need more demo sets** — Run `bun run prepare-demo -- 10` to add sets 6-10 (existing sets are skipped).
