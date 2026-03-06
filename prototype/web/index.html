@@ -686,7 +686,36 @@
         sidebar.appendChild(card);
       }
     }
-    function updateInspector() {}
+    function updateInspector() {
+      const inspector = document.getElementById("inspector-content");
+      inspector.textContent = "";
+
+      if (!state.selectedPubkey) {
+        const placeholder = document.createElement("div");
+        placeholder.className = "placeholder";
+        placeholder.textContent = "Select an identity to inspect";
+        inspector.appendChild(placeholder);
+        return;
+      }
+
+      const identity = state.store.getIdentity(state.selectedPubkey);
+      if (!identity) {
+        inspector.textContent = "Identity not found";
+        return;
+      }
+
+      const pre = document.createElement("pre");
+      pre.style.cssText = "font-size:11px;color:#aaa;white-space:pre-wrap;word-break:break-all";
+      let text = JSON.stringify(identity, null, 2);
+
+      const resolved = state.store.resolveIdentity(identity.pubkey);
+      if (resolved !== identity.pubkey) {
+        text += `\n\n// resolveIdentity() chain:\n// ${npubEncode(identity.pubkey).slice(0, 16)}... → ${npubEncode(resolved).slice(0, 16)}...`;
+      }
+
+      pre.textContent = text;
+      inspector.appendChild(pre);
+    }
     function updateDisputeBar() {}
   </script>
 </body>
