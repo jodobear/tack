@@ -539,6 +539,12 @@
         "system",
         `Loaded demo set ${setNumber} — ${ds.otsStatus}`,
       );
+
+      // Re-subscribe with loaded pubkeys
+      if (currentSub) currentSub.close();
+      const pubkeys = Object.values(state.loadedKeys).map((k) => k.pubkey);
+      currentSub = subscribe(pubkeys);
+      addFeedEntry("system", `Subscribed to ${pubkeys.length} pubkeys on ${RELAYS.length} relays`);
     }
 
     document.getElementById("btn-load-demo").addEventListener("click", () => {
@@ -547,6 +553,93 @@
     });
 
     loadDemoSets();
+
+    // --- Constants and store/interpreter initialization ---
+    const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.nostr.band"];
+    const DISPUTE_PERIOD_MS = 42_000;
+
+    state.store = new IdentityStore(DISPUTE_PERIOD_MS);
+    state.interpreter = new EventInterpreter(state.store);
+    state.pool = new SimplePool();
+    state.relays = RELAYS;
+
+    // --- Relay status indicators ---
+    function updateRelayStatus() {
+      const container = document.getElementById("relay-status");
+      container.textContent = "";
+      for (const r of RELAYS) {
+        const dot = document.createElement("span");
+        dot.className = "relay-dot connected";
+        dot.title = r;
+        container.appendChild(dot);
+        const label = document.createElement("span");
+        label.style.cssText = "font-size:11px;margin-right:8px";
+        label.textContent = new URL(r).hostname.split(".")[0];
+        container.appendChild(label);
+      }
+    }
+    updateRelayStatus();
+
+    // --- Event deduplication and processing ---
+    const seenIds = new Set();
+    const MAX_SEEN = 10_000;
+
+    function processEvent(event) {
+      if (seenIds.has(event.id)) return;
+      seenIds.add(event.id);
+      if (seenIds.size > MAX_SEEN) {
+        const first = seenIds.values().next().value;
+        if (first) seenIds.delete(first);
+      }
+
+      const log = state.interpreter.handleEvent(event);
+      if (log) {
+        addFeedEntry(event.kind, log, event);
+      }
+
+      updateIdentityCards();
+      updateInspector();
+      updateDisputeBar();
+    }
+
+    // --- Subscription management ---
+    function subscribe(pubkeys = []) {
+      const filters = [];
+      if (pubkeys.length > 0) {
+        filters.push({
+          kinds: [0, 1],
+          authors: pubkeys,
+          since: Math.floor(Date.now() / 1000) - 3600,
+        });
+      }
+      filters.push({ kinds: [1776, 1040, 1777] });
+
+      return state.pool.subscribeMany(RELAYS, filters, {
+        onevent: processEvent,
+        oneose: () => addFeedEntry("system", "EOSE — caught up with relay history"),
+      });
+    }
+
+    let currentSub = subscribe();
+
+    // --- Tick loop for dispute period expiry ---
+    setInterval(() => {
+      const accepted = state.store.tick();
+      for (const pubkey of accepted) {
+        const name = state.store.getIdentity(pubkey)?.name ?? npubEncode(pubkey).slice(0, 12);
+        addFeedEntry("system", `ACCEPTED — ${name} migration finalized`);
+      }
+      if (accepted.length > 0) {
+        updateIdentityCards();
+        updateInspector();
+        updateDisputeBar();
+      }
+    }, 1000);
+
+    // --- Placeholder update functions (filled in Tasks 4-6) ---
+    function updateIdentityCards() {}
+    function updateInspector() {}
+    function updateDisputeBar() {}
   </script>
 </body>
 </html>
