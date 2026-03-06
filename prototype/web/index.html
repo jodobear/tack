@@ -3,13 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NIP-41 Web Inspector</title>
+  <title>NIP-41 Key Rotation Demo</title>
   <style>
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     html, body {
       height: 100%;
@@ -20,396 +16,205 @@
       line-height: 1.5;
     }
 
-    #app {
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      overflow: hidden;
-    }
+    #app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
     /* --- Topbar --- */
     #topbar {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 8px 12px;
-      background: #16213e;
-      border-bottom: 1px solid #333;
-      flex-shrink: 0;
+      display: flex; align-items: center; gap: 12px;
+      padding: 8px 12px; background: #16213e; border-bottom: 1px solid #333; flex-shrink: 0;
     }
+    #topbar .title { font-weight: 700; font-size: 14px; color: #7c4dff; white-space: nowrap; }
+    #topbar select, #topbar button {
+      background: #0f3460; border: 1px solid #444; color: #eee;
+      font-family: inherit; font-size: 12px; padding: 4px 8px; border-radius: 3px;
+    }
+    #topbar button { cursor: pointer; background: #1a237e; }
+    #topbar button:hover { background: #283593; }
+    #topbar .spacer { flex: 1; }
+    .relay-dots { display: flex; gap: 4px; align-items: center; }
+    .relay-dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
+    .relay-dot.connected { background: #4caf50; }
 
-    #topbar .relay-dots {
-      display: flex;
-      gap: 4px;
-      align-items: center;
+    /* --- Scenario Panel --- */
+    #scenario-panel {
+      padding: 12px 16px; background: #0d1b2a; border-bottom: 1px solid #333; flex-shrink: 0;
     }
+    #scenario-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;
+    }
+    #scenario-title { font-weight: 700; font-size: 15px; color: #fff; }
+    #scenario-step { color: #666; font-size: 12px; }
+    #scenario-narration {
+      color: #aaa; font-size: 12px; line-height: 1.6; margin-bottom: 10px; max-width: 900px;
+    }
+    #scenario-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .scenario-btn {
+      font-family: inherit; font-size: 12px; font-weight: 600;
+      padding: 6px 14px; border: none; border-radius: 4px;
+      cursor: pointer; color: #fff; transition: opacity 0.15s;
+    }
+    .scenario-btn:hover:not(:disabled) { opacity: 0.85; }
+    .scenario-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 
-    .relay-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #555;
+    /* --- Quick Post (inline in scenario panel when needed) --- */
+    .quick-post { display: flex; gap: 6px; align-items: center; }
+    .quick-post select, .quick-post input, .quick-post button {
+      background: #0f3460; border: 1px solid #444; color: #eee;
+      font-family: inherit; font-size: 12px; padding: 4px 8px; border-radius: 3px;
     }
-
-    .relay-dot.connected {
-      background: #4caf50;
-    }
-
-    .relay-dot.error {
-      background: #f44336;
-    }
-
-    #topbar .separator {
-      width: 1px;
-      height: 20px;
-      background: #444;
-    }
-
-    #topbar label {
-      color: #888;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    #topbar select,
-    #topbar input,
-    #topbar button {
-      background: #0f3460;
-      border: 1px solid #444;
-      color: #eee;
-      font-family: inherit;
-      font-size: 12px;
-      padding: 4px 8px;
-      border-radius: 3px;
-    }
-
-    #topbar select:focus,
-    #topbar input:focus {
-      outline: none;
-      border-color: #5c6bc0;
-    }
-
-    #topbar button {
-      cursor: pointer;
-      background: #1a237e;
-    }
-
-    #topbar button:hover {
-      background: #283593;
-    }
-
-    #topbar input[type="text"] {
-      width: 200px;
-    }
-
-    .topbar-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .topbar-spacer {
-      flex: 1;
-    }
+    .quick-post input { width: 200px; }
+    .quick-post button { cursor: pointer; background: #1a237e; }
 
     /* --- Main Area --- */
-    #main {
-      display: flex;
-      flex: 1;
-      min-height: 0;
-    }
+    #main { display: flex; flex: 1; min-height: 0; }
 
     /* --- Sidebar --- */
     #sidebar {
-      width: 250px;
-      min-width: 250px;
-      border-right: 1px solid #333;
-      display: flex;
-      flex-direction: column;
-      background: #16213e;
+      width: 220px; min-width: 220px; border-right: 1px solid #333;
+      display: flex; flex-direction: column; background: #16213e;
     }
-
     .panel-header {
-      padding: 8px 12px;
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      color: #888;
-      border-bottom: 1px solid #333;
-      background: #0f3460;
-      flex-shrink: 0;
+      padding: 6px 12px; font-size: 11px; text-transform: uppercase;
+      letter-spacing: 1px; color: #888; border-bottom: 1px solid #333;
+      background: #0f3460; flex-shrink: 0;
     }
+    #sidebar .identity-list { flex: 1; overflow-y: auto; padding: 4px; }
 
-    #sidebar .identity-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 4px;
-    }
-
-    /* Identity card styles */
     .identity-card {
-      padding: 8px;
-      margin: 4px 0;
-      border-radius: 4px;
-      border: 1px solid #333;
-      cursor: pointer;
-      background: #1a1a2e;
+      padding: 8px; margin: 4px 0; border-radius: 4px;
+      border: 1px solid #333; cursor: pointer; background: #1a1a2e;
     }
-
-    .identity-card:hover {
-      border-color: #5c6bc0;
-    }
-
-    .identity-card.selected {
-      border-color: #7c4dff;
-      background: #1a1a3e;
-    }
-
-    .identity-card .name {
-      font-weight: 600;
-      font-size: 13px;
-    }
-
-    .identity-card .npub {
-      font-size: 10px;
-      color: #666;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .identity-card .badge {
-      display: inline-block;
-      font-size: 9px;
-      padding: 1px 6px;
-      border-radius: 3px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      margin-top: 4px;
-    }
-
-    .badge-none {
-      background: #555;
-      color: #ccc;
-    }
-
-    .badge-pending {
-      background: #ffc107;
-      color: #000;
-    }
-
-    .badge-competing {
-      background: #f44336;
-      color: #fff;
-    }
-
-    .badge-accepted {
-      background: #4caf50;
-      color: #fff;
-    }
+    .identity-card:hover { border-color: #5c6bc0; }
+    .identity-card.selected { border-color: #7c4dff; background: #1a1a3e; }
+    .identity-card .name { font-weight: 600; font-size: 13px; }
+    .identity-card .npub { font-size: 10px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .identity-card .role-label { font-size: 9px; color: #888; margin-top: 2px; }
+    .badge { display: inline-block; font-size: 9px; padding: 1px 6px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+    .badge-none { background: #555; color: #ccc; }
+    .badge-pending { background: #ffc107; color: #000; }
+    .badge-competing { background: #f44336; color: #fff; }
+    .badge-accepted { background: #4caf50; color: #fff; }
 
     /* --- Right Side --- */
-    #right {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
+    #right { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 
     /* --- Feed --- */
-    #feed {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      border-bottom: 1px solid #333;
-      min-height: 0;
+    #feed { flex: 2; display: flex; flex-direction: column; border-bottom: 1px solid #333; min-height: 0; }
+    #feed .event-list { flex: 1; overflow-y: auto; padding: 4px 8px; }
+
+    /* --- Event Cards --- */
+    .event-card {
+      border: 1px solid #333; border-radius: 4px; margin: 6px 0;
+      background: #111; overflow: hidden;
+    }
+    .event-card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 10px; font-size: 11px; font-weight: 600;
+      border-bottom: 1px solid #222;
+    }
+    .event-card-header .card-actions { display: flex; gap: 6px; }
+    .event-card-header .card-actions button, .event-card-header .card-actions a {
+      font-family: inherit; font-size: 10px; padding: 2px 6px;
+      border: 1px solid #444; border-radius: 3px; background: #1a1a2e;
+      color: #aaa; cursor: pointer; text-decoration: none;
+    }
+    .event-card-header .card-actions button:hover, .event-card-header .card-actions a:hover {
+      background: #283593; color: #fff;
+    }
+    .event-card-body { padding: 8px 10px; font-size: 11px; color: #999; }
+    .event-card-body .field { margin: 2px 0; }
+    .event-card-body .field-label { color: #666; }
+    .event-card-body .field-value { color: #ccc; word-break: break-all; }
+    .event-card-body .tag-row { display: flex; gap: 8px; margin: 1px 0; }
+    .event-card-body .tag-annotation { color: #7c4dff; font-style: italic; }
+    .event-card-body .json-toggle {
+      margin-top: 6px; cursor: pointer; color: #5c6bc0; font-size: 10px; user-select: none;
+    }
+    .event-card-body .json-full {
+      margin-top: 4px; padding: 6px; background: #0a0a0a; border-radius: 3px;
+      font-size: 10px; color: #888; white-space: pre-wrap; word-break: break-all;
+      max-height: 200px; overflow-y: auto;
+    }
+    .event-card.kind-1776 .event-card-header { border-left: 3px solid #9c27b0; }
+    .event-card.kind-1776 .kind-label { color: #9c27b0; }
+    .event-card.kind-1040 .event-card-header { border-left: 3px solid #ff9800; }
+    .event-card.kind-1040 .kind-label { color: #ff9800; }
+    .event-card.kind-1777 .event-card-header { border-left: 3px solid #f44336; }
+    .event-card.kind-1777 .kind-label { color: #f44336; }
+    .event-card.kind-0 .event-card-header { border-left: 3px solid #888; }
+    .event-card.kind-0 .kind-label { color: #888; }
+    .event-card.kind-1 .event-card-header { border-left: 3px solid #eee; }
+    .event-card.kind-1 .kind-label { color: #eee; }
+    .event-card.kind-system .event-card-header { border-left: 3px solid #00bcd4; }
+    .event-card.kind-system .kind-label { color: #00bcd4; }
+    .local-badge {
+      font-size: 9px; padding: 1px 5px; border-radius: 3px;
+      background: #555; color: #ccc; margin-left: 4px;
     }
 
-    #feed .event-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 4px 8px;
-    }
-
-    .event-row {
-      padding: 4px 8px;
-      margin: 2px 0;
-      border-radius: 3px;
-      font-size: 12px;
-      border-left: 3px solid transparent;
-    }
-
-    .event-row .event-time {
-      color: #666;
-      font-size: 10px;
-      margin-right: 8px;
-    }
-
-    .event-row .event-kind {
-      font-weight: 600;
-      margin-right: 8px;
-    }
-
-    .event-row .event-author {
-      color: #888;
-      margin-right: 8px;
-    }
-
-    .event-row .event-content {
-      color: #bbb;
-    }
-
-    .kind-1776 { border-left-color: #9c27b0; }
-    .kind-1776 .event-kind { color: #9c27b0; }
-
-    .kind-1040 { border-left-color: #ff9800; }
-    .kind-1040 .event-kind { color: #ff9800; }
-
-    .kind-1777 { border-left-color: #f44336; }
-    .kind-1777 .event-kind { color: #f44336; }
-
-    .kind-0 { border-left-color: #888; }
-    .kind-0 .event-kind { color: #888; }
-
-    .kind-1 { border-left-color: #eee; }
-    .kind-1 .event-kind { color: #eee; }
-
-    .kind-system { border-left-color: #00bcd4; }
-    .kind-system .event-kind { color: #00bcd4; }
-
-    .placeholder {
-      color: #555;
-      font-style: italic;
-      padding: 20px;
-      text-align: center;
-    }
+    /* --- System log entries (lightweight) --- */
+    .system-log { padding: 3px 8px; font-size: 11px; color: #00bcd4; border-left: 2px solid #00bcd4; margin: 2px 0; }
 
     /* --- Inspector --- */
-    #inspector {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 200px;
-    }
-
-    #inspector .inspector-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px 12px;
-    }
+    #inspector { flex: 1; display: flex; flex-direction: column; min-height: 150px; }
+    #inspector .inspector-content { flex: 1; overflow-y: auto; padding: 8px 12px; }
 
     /* --- Dispute Bar --- */
-    #dispute-bar {
-      display: none;
-      padding: 8px 12px;
-      background: #3e1a1a;
-      border-top: 1px solid #f44336;
-      flex-shrink: 0;
-    }
+    #dispute-bar { display: none; padding: 8px 12px; background: #3e1a1a; border-top: 1px solid #f44336; flex-shrink: 0; }
+    #dispute-bar.visible { display: flex; align-items: center; gap: 12px; }
+    .dispute-label { color: #f44336; font-weight: 600; font-size: 12px; white-space: nowrap; }
+    .progress-track { flex: 1; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+    .progress-fill { height: 100%; background: #f44336; border-radius: 3px; width: 0%; transition: width 0.3s ease; }
+    .dispute-time { color: #888; font-size: 11px; white-space: nowrap; }
 
-    #dispute-bar.visible {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+    .placeholder { color: #555; font-style: italic; padding: 20px; text-align: center; }
 
-    #dispute-bar .dispute-label {
-      color: #f44336;
-      font-weight: 600;
-      font-size: 12px;
-      white-space: nowrap;
-    }
-
-    #dispute-bar .progress-track {
-      flex: 1;
-      height: 6px;
-      background: #333;
-      border-radius: 3px;
-      overflow: hidden;
-    }
-
-    #dispute-bar .progress-fill {
-      height: 100%;
-      background: #f44336;
-      border-radius: 3px;
-      width: 0%;
-      transition: width 0.3s ease;
-    }
-
-    #dispute-bar .dispute-time {
-      color: #888;
-      font-size: 11px;
-      white-space: nowrap;
-    }
-
-    /* --- Scrollbar --- */
-    ::-webkit-scrollbar {
-      width: 6px;
-    }
-
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    ::-webkit-scrollbar-thumb {
-      background: #333;
-      border-radius: 3px;
-    }
-
-    ::-webkit-scrollbar-thumb:hover {
-      background: #555;
-    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #555; }
   </style>
 </head>
 <body>
   <div id="app">
     <div id="topbar">
+      <span class="title">NIP-41 Key Rotation Demo</span>
+      <select id="scenario-select">
+        <option value="">-- choose scenario --</option>
+      </select>
+      <select id="demo-set-select">
+        <option value="">-- demo set --</option>
+      </select>
+      <button id="btn-reset" type="button">Reset</button>
+      <span class="spacer"></span>
       <div class="relay-dots" id="relay-status"></div>
-      <div class="separator"></div>
+    </div>
 
-      <div class="topbar-group">
-        <label for="demo-select">Demo</label>
-        <select id="demo-select">
-          <option value="">-- select --</option>
-        </select>
-        <button id="btn-load-demo" type="button">Load</button>
+    <div id="scenario-panel">
+      <div id="scenario-header">
+        <span id="scenario-title">Select a scenario to begin</span>
+        <span id="scenario-step"></span>
       </div>
-
-      <div class="separator"></div>
-
-      <div class="topbar-group">
-        <label for="post-as">Post as</label>
-        <select id="post-as">
-          <option value="">-- identity --</option>
-        </select>
-        <input type="text" id="post-text" placeholder="Type a note...">
-        <button id="btn-post" type="button">Send</button>
-      </div>
-
-      <div class="topbar-spacer"></div>
-
-      <span id="topbar-status" style="color: #555; font-size: 11px;">ready</span>
+      <div id="scenario-narration">Choose a scenario from the dropdown above, select a demo set, then walk through each step.</div>
+      <div id="scenario-actions"></div>
     </div>
 
     <div id="main">
       <div id="sidebar">
-        <div class="panel-header">Identities</div>
+        <div class="panel-header">Actors</div>
         <div class="identity-list" id="identity-list"></div>
       </div>
-
       <div id="right">
         <div id="feed">
-          <div class="panel-header">Event Feed</div>
+          <div class="panel-header">Events</div>
           <div class="event-list" id="event-list">
-            <div class="placeholder">Waiting for events...</div>
+            <div class="placeholder">Events will appear here as you step through the scenario</div>
           </div>
         </div>
-
         <div id="inspector">
           <div class="panel-header">State Inspector</div>
           <div class="inspector-content" id="inspector-content">
-            <div class="placeholder">Select an identity to inspect</div>
+            <div class="placeholder">Click an actor to inspect their state</div>
           </div>
         </div>
       </div>
@@ -417,9 +222,7 @@
 
     <div id="dispute-bar">
       <span class="dispute-label" id="dispute-text">DISPUTE WINDOW</span>
-      <div class="progress-track">
-        <div class="progress-fill" id="dispute-fill"></div>
-      </div>
+      <div class="progress-track"><div class="progress-fill" id="dispute-fill"></div></div>
       <div class="dispute-time" id="dispute-claims"></div>
     </div>
   </div>
@@ -427,185 +230,114 @@
   <script type="module">
     import {
       createMigrationEvent,
+      createWhitelistEvent,
       EventInterpreter,
       finalizeEvent,
       getPublicKey,
       IdentityStore,
+      neventEncode,
       npubEncode,
       SimplePool,
     } from "/bundle.js";
 
-    window.__inspector = {
-      store: null,
-      interpreter: null,
-      pool: null,
-      relays: [],
-      demoSets: [],
-      loadedKeys: {},
-      selectedPubkey: null,
-    };
-
-    function addFeedEntry(kind, text, event = null) {
-      const feed = document.getElementById("event-list");
-      // Clear placeholder on first entry
-      const placeholder = feed.querySelector(".placeholder");
-      if (placeholder) placeholder.remove();
-
-      const div = document.createElement("div");
-      div.className = `event-row kind-${kind}`;
-
-      const kindSpan = document.createElement("span");
-      kindSpan.className = "event-kind";
-      kindSpan.textContent = String(kind);
-      div.appendChild(kindSpan);
-
-      const textNode = document.createTextNode(` ${text}`);
-      div.appendChild(textNode);
-
-      const tsSpan = document.createElement("span");
-      tsSpan.className = "event-time";
-      tsSpan.textContent = new Date().toLocaleTimeString();
-      div.appendChild(tsSpan);
-
-      // Click to expand event JSON
-      if (event) {
-        div.style.cursor = "pointer";
-        div.addEventListener("click", () => {
-          const existing = div.nextElementSibling;
-          if (existing?.classList.contains("feed-expanded")) {
-            existing.remove();
-          } else {
-            const pre = document.createElement("div");
-            pre.className = "feed-expanded";
-            pre.style.cssText =
-              "background:#111;padding:8px;margin:2px 0;font-size:11px;border-radius:3px;white-space:pre-wrap;word-break:break-all;color:#888;max-height:200px;overflow-y:auto";
-            pre.textContent = JSON.stringify(event, null, 2);
-            div.after(pre);
-          }
-        });
-      }
-
-      feed.appendChild(div);
-      feed.scrollTop = feed.scrollHeight;
-    }
-
-    const state = window.__inspector;
-
-    async function loadDemoSets() {
-      const resp = await fetch("/api/demo-sets");
-      state.demoSets = await resp.json();
-      const sel = document.getElementById("demo-select");
-      // Clear existing options except first
-      while (sel.options.length > 1) sel.remove(1);
-      for (const ds of state.demoSets) {
-        const opt = document.createElement("option");
-        opt.value = String(ds.set);
-        opt.textContent = `Set ${ds.set} (${ds.otsStatus})`;
-        sel.appendChild(opt);
-      }
-    }
-
-    function loadDemoSet(setNumber) {
-      const ds = state.demoSets.find((d) => d.set === setNumber);
-      if (!ds) return;
-
-      state.loadedKeys = {};
-      const names = {
-        identity: "Chuck",
-        recovery: "Not-Chuck",
-        evil: "Evil-Chuck",
-      };
-      for (const [role, name] of Object.entries(names)) {
-        const k = ds.keys[role];
-        state.loadedKeys[name] = {
-          sk: k.sk,
-          pubkey: k.pubkey,
-          npub: k.npub,
-          role,
-        };
-      }
-
-      // Update "Post as" dropdown and auto-select first identity
-      const postAs = document.getElementById("post-as");
-      while (postAs.options.length > 1) postAs.remove(1);
-      for (const [name, k] of Object.entries(state.loadedKeys)) {
-        const opt = document.createElement("option");
-        opt.value = name;
-        opt.textContent = `${name} (${k.npub.slice(0, 12)}...)`;
-        postAs.appendChild(opt);
-      }
-      if (postAs.options.length > 1) postAs.selectedIndex = 1;
-
-      addFeedEntry(
-        "system",
-        `Loaded demo set ${setNumber} — ${ds.otsStatus}`,
-      );
-
-      // Re-subscribe with loaded pubkeys
-      if (currentSub) currentSub.close();
-      const pubkeys = Object.values(state.loadedKeys).map((k) => k.pubkey);
-      currentSub = subscribe(pubkeys);
-      addFeedEntry("system", `Subscribed to ${pubkeys.length} pubkeys on ${RELAYS.length} relays`);
-    }
-
-    document.getElementById("btn-load-demo").addEventListener("click", () => {
-      const val = document.getElementById("demo-select").value;
-      if (!val) return;
-      const setNum = parseInt(val, 10);
-      loadDemoSet(setNum);
-      const ds = state.demoSets.find((d) => d.set === setNum);
-      if (ds) publishDemoEvents(ds);
-    });
-
-    loadDemoSets();
-
-    // --- Constants and store/interpreter initialization ---
+    // =========================================================================
+    // CONSTANTS
+    // =========================================================================
     const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.nostr.band"];
     const DISPUTE_PERIOD_MS = 42_000;
 
-    state.store = new IdentityStore(DISPUTE_PERIOD_MS);
-    state.interpreter = new EventInterpreter(state.store);
-    state.pool = new SimplePool();
-    state.relays = RELAYS;
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    const state = {
+      store: null,
+      interpreter: null,
+      pool: null,
+      demoSets: [],
+      loadedDs: null,
+      loadedKeys: {},
+      selectedPubkey: null,
+      currentScenario: null,
+      currentStep: 0,
+      completedSteps: new Set(),
+      seenIds: new Set(),
+      otsProofCache: new Map(),
+      subscription: null,
+    };
 
-    // --- Relay status indicators ---
-    function updateRelayStatus() {
-      const container = document.getElementById("relay-status");
-      container.textContent = "";
-      for (const r of RELAYS) {
-        const dot = document.createElement("span");
-        dot.className = "relay-dot connected";
-        dot.title = r;
-        container.appendChild(dot);
-        const label = document.createElement("span");
-        label.style.cssText = "font-size:11px;margin-right:8px";
-        label.textContent = new URL(r).hostname.split(".")[0];
-        container.appendChild(label);
-      }
+    window.__inspector = state;
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function hexToBytes(hex) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < hex.length; i += 2) bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+      return bytes;
     }
-    updateRelayStatus();
 
-    // --- Event deduplication and processing ---
-    const seenIds = new Set();
-    const MAX_SEEN = 10_000;
-    const otsProofCache = new Map();
-    let otsResolveTimeout = null;
+    function short(pubkey) { return npubEncode(pubkey).slice(0, 16) + "..."; }
 
+    function nameOf(pubkey) {
+      for (const [name, k] of Object.entries(state.loadedKeys)) {
+        if (k.pubkey === pubkey) return name;
+      }
+      return short(pubkey);
+    }
+
+    function njumpUrl(event) {
+      const nevent = neventEncode({ id: event.id, relays: RELAYS.slice(0, 2), author: event.pubkey, kind: event.kind });
+      return "https://njump.me/" + nevent;
+    }
+
+    async function copyToClipboard(text, btn) {
+      await navigator.clipboard.writeText(text);
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => { btn.textContent = orig; }, 1200);
+    }
+
+    function setPlaceholder(elementId, text) {
+      const el = document.getElementById(elementId);
+      el.textContent = "";
+      const p = document.createElement("div");
+      p.className = "placeholder";
+      p.textContent = text;
+      el.appendChild(p);
+    }
+
+    // =========================================================================
+    // TAG ANNOTATIONS
+    // =========================================================================
+    function annotateTag(tag, event) {
+      const [t, v] = tag;
+      if (t === "p" && event.kind === 1776) return "recovery key (" + nameOf(v) + ")";
+      if (t === "p" && event.kind === 1777) return "old identity (" + nameOf(v) + ")";
+      if (t === "e" && event.kind === 1040) return "attested event (whitelist)";
+      if (t === "e" && event.kind === 1777) return "references whitelist";
+      if (t === "proof") return "OTS attestation event";
+      if (t === "k") return "attested kind: " + v;
+      if (t === "alt") return "";
+      if (t === "relays") return "relay hints";
+      return "";
+    }
+
+    // =========================================================================
+    // EVENT PROCESSING
+    // =========================================================================
     function processEvent(event) {
-      if (seenIds.has(event.id)) return;
-      seenIds.add(event.id);
-      if (seenIds.size > MAX_SEEN) {
-        const first = seenIds.values().next().value;
-        if (first) seenIds.delete(first);
+      if (state.seenIds.has(event.id)) return;
+      state.seenIds.add(event.id);
+      if (state.seenIds.size > 10000) {
+        const first = state.seenIds.values().next().value;
+        if (first) state.seenIds.delete(first);
       }
 
       const log = state.interpreter.handleEvent(event);
-      if (log) {
-        addFeedEntry(event.kind, log, event);
-      }
+      if (log) addSystemLog(log);
 
       if (event.kind === 1040 && event.content) {
-        otsProofCache.set(event.id, event.content);
+        state.otsProofCache.set(event.id, event.content);
       }
 
       updateIdentityCards();
@@ -614,10 +346,17 @@
 
       for (const id of state.store.getAllIdentities()) {
         if (id.migrationStatus === "competing") {
-          if (otsResolveTimeout) clearTimeout(otsResolveTimeout);
-          otsResolveTimeout = setTimeout(() => resolveViaOTS(id.pubkey), 500);
+          setTimeout(() => resolveViaOTS(id.pubkey), 500);
         }
       }
+    }
+
+    function processAndPublish(event, isLocal) {
+      processEvent(event);
+      if (!isLocal) {
+        Promise.allSettled(state.pool.publish(RELAYS, event));
+      }
+      return event;
     }
 
     async function resolveViaOTS(identityPubkey) {
@@ -626,349 +365,1015 @@
 
       const results = [];
       for (const mig of identity.migrations) {
-        const proof = otsProofCache.get(mig.otsEventId);
+        const proof = state.otsProofCache.get(mig.otsEventId);
         if (!proof) continue;
-
         try {
           const resp = await fetch("/api/ots-verify", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              proofBase64: proof,
-              digestHex: mig.whitelistEventId,
-            }),
+            body: JSON.stringify({ proofBase64: proof, digestHex: mig.whitelistEventId }),
           });
           const result = await resp.json();
           if (result.verified) {
-            results.push({ mig, timestamp: result.timestamp ?? 0 });
+            results.push({ mig, timestamp: result.timestamp || 0 });
           }
-        } catch (e) {
-          console.error("OTS verify failed:", e);
-        }
+        } catch (e) { console.error("OTS verify failed:", e); }
       }
 
       if (results.length > 0) {
         results.sort((a, b) => a.timestamp - b.timestamp);
         const winner = results[0];
         state.store.resolveCompeting(identityPubkey, winner.mig.whitelistEventId);
-        addFeedEntry("system", `OTS resolved: ${npubEncode(winner.mig.newPubkey).slice(0, 12)}... wins (timestamp: ${winner.timestamp})`);
+        addSystemLog("OTS RESOLVED: " + nameOf(winner.mig.newPubkey) + " wins (Bitcoin timestamp: " + winner.timestamp + ")");
         updateIdentityCards();
         updateInspector();
         updateDisputeBar();
       }
     }
 
-    // --- Subscription management ---
-    function subscribe(pubkeys = []) {
-      const filters = [];
-      if (pubkeys.length > 0) {
-        filters.push({
-          kinds: [0, 1],
-          authors: pubkeys,
-          since: Math.floor(Date.now() / 1000) - 3600,
-        });
+    function resolveViaMock(identityPubkey, winningNewPubkey) {
+      const identity = state.store.getIdentity(identityPubkey);
+      if (!identity || identity.migrationStatus !== "competing") return;
+      const winningMig = identity.migrations.find(function(m) { return m.newPubkey === winningNewPubkey; });
+      if (!winningMig) return;
+      state.store.resolveCompeting(identityPubkey, winningMig.whitelistEventId);
+      addSystemLog("OTS RESOLVED (mock): " + nameOf(winningNewPubkey) + " wins (earlier timestamp)");
+      updateIdentityCards();
+      updateInspector();
+      updateDisputeBar();
+    }
+
+    // =========================================================================
+    // UI: FEED
+    // =========================================================================
+    function clearFeed() {
+      document.getElementById("event-list").textContent = "";
+    }
+
+    function addSystemLog(text) {
+      const feed = document.getElementById("event-list");
+      const placeholder = feed.querySelector(".placeholder");
+      if (placeholder) placeholder.remove();
+
+      const div = document.createElement("div");
+      div.className = "system-log";
+      div.textContent = text;
+      feed.appendChild(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function addEventCard(event, isLocal) {
+      const feed = document.getElementById("event-list");
+      const placeholder = feed.querySelector(".placeholder");
+      if (placeholder) placeholder.remove();
+
+      var kindNames = { 0: "Profile", 1: "Note", 1776: "Whitelist", 1040: "OTS Attestation", 1777: "Migration Claim" };
+
+      var card = document.createElement("div");
+      card.className = "event-card kind-" + event.kind;
+
+      // Header
+      var header = document.createElement("div");
+      header.className = "event-card-header";
+
+      var kindLabel = document.createElement("span");
+      kindLabel.className = "kind-label";
+      kindLabel.textContent = "kind:" + event.kind + " " + (kindNames[event.kind] || "");
+      header.appendChild(kindLabel);
+
+      if (isLocal) {
+        var lb = document.createElement("span");
+        lb.className = "local-badge";
+        lb.textContent = "LOCAL ONLY";
+        header.appendChild(lb);
+      }
+
+      var actions = document.createElement("span");
+      actions.className = "card-actions";
+
+      var copyBtn = document.createElement("button");
+      copyBtn.textContent = "Copy ID";
+      copyBtn.addEventListener("click", function(e) { e.stopPropagation(); copyToClipboard(event.id, copyBtn); });
+      actions.appendChild(copyBtn);
+
+      if (!isLocal) {
+        var njump = document.createElement("a");
+        njump.textContent = "njump";
+        njump.href = njumpUrl(event);
+        njump.target = "_blank";
+        njump.rel = "noopener";
+        njump.addEventListener("click", function(e) { e.stopPropagation(); });
+        actions.appendChild(njump);
+      }
+
+      header.appendChild(actions);
+      card.appendChild(header);
+
+      // Body
+      var body = document.createElement("div");
+      body.className = "event-card-body";
+
+      // ID field
+      var idField = document.createElement("div");
+      idField.className = "field";
+      var idLabel = document.createElement("span");
+      idLabel.className = "field-label";
+      idLabel.textContent = "id: ";
+      var idValue = document.createElement("span");
+      idValue.className = "field-value";
+      idValue.textContent = event.id;
+      idField.appendChild(idLabel);
+      idField.appendChild(idValue);
+      body.appendChild(idField);
+
+      // Pubkey field
+      var pkField = document.createElement("div");
+      pkField.className = "field";
+      var pkLabel = document.createElement("span");
+      pkLabel.className = "field-label";
+      pkLabel.textContent = "pubkey: ";
+      var pkValue = document.createElement("span");
+      pkValue.className = "field-value";
+      pkValue.textContent = event.pubkey.slice(0, 16) + "... (" + nameOf(event.pubkey) + ")";
+      pkField.appendChild(pkLabel);
+      pkField.appendChild(pkValue);
+      body.appendChild(pkField);
+
+      // Content for notes
+      if (event.kind === 1 && event.content) {
+        var cField = document.createElement("div");
+        cField.className = "field";
+        var cLabel = document.createElement("span");
+        cLabel.className = "field-label";
+        cLabel.textContent = "content: ";
+        var cValue = document.createElement("span");
+        cValue.className = "field-value";
+        cValue.textContent = '"' + event.content.slice(0, 120) + '"';
+        cField.appendChild(cLabel);
+        cField.appendChild(cValue);
+        body.appendChild(cField);
+
+        var resolved = state.store.resolveIdentity(event.pubkey);
+        if (resolved !== event.pubkey) {
+          var rField = document.createElement("div");
+          rField.className = "field";
+          var rLabel = document.createElement("span");
+          rLabel.className = "field-label";
+          rLabel.textContent = "resolved identity: ";
+          rLabel.style.color = "#4caf50";
+          var rValue = document.createElement("span");
+          rValue.className = "field-value";
+          rValue.style.color = "#4caf50";
+          rValue.textContent = nameOf(resolved) + " (identity continuity!)";
+          rField.appendChild(rLabel);
+          rField.appendChild(rValue);
+          body.appendChild(rField);
+        }
+      }
+
+      // Tags with annotations
+      if (event.tags && event.tags.length > 0 && event.kind !== 0) {
+        var tagsHeader = document.createElement("div");
+        tagsHeader.className = "field";
+        var tagsLabel = document.createElement("span");
+        tagsLabel.className = "field-label";
+        tagsLabel.textContent = "tags:";
+        tagsHeader.appendChild(tagsLabel);
+        body.appendChild(tagsHeader);
+
+        for (var i = 0; i < event.tags.length; i++) {
+          var tag = event.tags[i];
+          if (tag[0] === "alt") continue;
+          var row = document.createElement("div");
+          row.className = "tag-row";
+          row.style.paddingLeft = "12px";
+
+          var tagText = document.createElement("span");
+          tagText.className = "field-value";
+          tagText.textContent = JSON.stringify(tag);
+          row.appendChild(tagText);
+
+          var annotation = annotateTag(tag, event);
+          if (annotation) {
+            var ann = document.createElement("span");
+            ann.className = "tag-annotation";
+            ann.textContent = "  // " + annotation;
+            row.appendChild(ann);
+          }
+          body.appendChild(row);
+        }
+      }
+
+      // Collapsible JSON
+      var toggle = document.createElement("div");
+      toggle.className = "json-toggle";
+      toggle.textContent = "+ Full JSON";
+      var expanded = false;
+      var jsonDiv = null;
+      toggle.addEventListener("click", function() {
+        if (expanded) {
+          if (jsonDiv) jsonDiv.remove();
+          toggle.textContent = "+ Full JSON";
+          expanded = false;
+        } else {
+          jsonDiv = document.createElement("div");
+          jsonDiv.className = "json-full";
+          jsonDiv.textContent = JSON.stringify(event, null, 2);
+          toggle.after(jsonDiv);
+          toggle.textContent = "- Full JSON";
+          expanded = true;
+        }
+      });
+      body.appendChild(toggle);
+
+      card.appendChild(body);
+      feed.appendChild(card);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    // =========================================================================
+    // UI: IDENTITY CARDS
+    // =========================================================================
+    function updateIdentityCards() {
+      var sidebar = document.getElementById("identity-list");
+      sidebar.textContent = "";
+
+      var identities = state.store.getAllIdentities();
+      for (var i = 0; i < identities.length; i++) {
+        var id = identities[i];
+        var card = document.createElement("div");
+        card.className = "identity-card" + (state.selectedPubkey === id.pubkey ? " selected" : "");
+
+        var nameDiv = document.createElement("div");
+        nameDiv.className = "name";
+        nameDiv.textContent = id.name || "unknown";
+        card.appendChild(nameDiv);
+
+        var npubDiv = document.createElement("div");
+        npubDiv.className = "npub";
+        npubDiv.textContent = short(id.pubkey);
+        card.appendChild(npubDiv);
+
+        var role = null;
+        for (var entry of Object.entries(state.loadedKeys)) {
+          if (entry[1].pubkey === id.pubkey) { role = entry[1].role; break; }
+        }
+        if (role) {
+          var roleDiv = document.createElement("div");
+          roleDiv.className = "role-label";
+          var roleMap = { identity: "Original identity key", recovery: "Recovery key (pre-authorized)", evil: "Attacker (compromised key)" };
+          roleDiv.textContent = roleMap[role] || role;
+          card.appendChild(roleDiv);
+        }
+
+        var badge = document.createElement("span");
+        badge.className = "badge badge-" + id.migrationStatus;
+        badge.textContent = id.migrationStatus;
+        card.appendChild(badge);
+
+        var meta = document.createElement("div");
+        meta.style.cssText = "font-size:10px;color:#666;margin-top:4px";
+        meta.textContent = "Whitelists: " + id.whitelists.length + " | Migrations: " + id.migrations.length;
+        card.appendChild(meta);
+
+        var resolved = state.store.resolveIdentity(id.pubkey);
+        if (resolved !== id.pubkey) {
+          var chain = document.createElement("div");
+          chain.style.cssText = "font-size:10px;color:#7c4dff;margin-top:2px";
+          chain.textContent = "Successor of " + nameOf(resolved);
+          card.appendChild(chain);
+        }
+
+        (function(pubkey) {
+          card.addEventListener("click", function() {
+            state.selectedPubkey = pubkey;
+            updateIdentityCards();
+            updateInspector();
+          });
+        })(id.pubkey);
+
+        sidebar.appendChild(card);
+      }
+    }
+
+    // =========================================================================
+    // UI: STATE INSPECTOR
+    // =========================================================================
+    function updateInspector() {
+      var inspector = document.getElementById("inspector-content");
+      inspector.textContent = "";
+
+      if (!state.selectedPubkey) {
+        setPlaceholder("inspector-content", "Click an actor to inspect their state");
+        return;
+      }
+
+      var identity = state.store.getIdentity(state.selectedPubkey);
+      if (!identity) {
+        inspector.textContent = "Identity not found";
+        return;
+      }
+
+      var pre = document.createElement("pre");
+      pre.style.cssText = "font-size:11px;color:#aaa;white-space:pre-wrap;word-break:break-all";
+      var text = JSON.stringify(identity, null, 2);
+      var resolved = state.store.resolveIdentity(identity.pubkey);
+      if (resolved !== identity.pubkey) {
+        text += "\n\n// resolveIdentity() chain:\n// " + nameOf(identity.pubkey) + " -> " + nameOf(resolved);
+      }
+      pre.textContent = text;
+      inspector.appendChild(pre);
+    }
+
+    // =========================================================================
+    // UI: DISPUTE BAR
+    // =========================================================================
+    function updateDisputeBar() {
+      var bar = document.getElementById("dispute-bar");
+      var textEl = document.getElementById("dispute-text");
+      var fillEl = document.getElementById("dispute-fill");
+      var claimsEl = document.getElementById("dispute-claims");
+
+      var identities = state.store.getAllIdentities();
+      var active = identities.filter(function(id) {
+        return id.migrationStatus === "pending" || id.migrationStatus === "competing";
+      });
+
+      if (active.length === 0) { bar.classList.remove("visible"); return; }
+      bar.classList.add("visible");
+
+      var id = active[0];
+      var migration = id.migrations[0];
+      if (!migration) return;
+
+      var elapsed = Date.now() - migration.firstSeenAt;
+      var remaining = Math.max(0, DISPUTE_PERIOD_MS - elapsed);
+      var pct = Math.min(100, (elapsed / DISPUTE_PERIOD_MS) * 100);
+
+      textEl.textContent = "DISPUTE: " + (id.name || short(id.pubkey)) + " | " + id.migrationStatus.toUpperCase() + " | " + Math.ceil(remaining / 1000) + "s remaining";
+      fillEl.style.width = pct + "%";
+
+      claimsEl.textContent = "";
+      if (id.migrationStatus === "competing" && id.migrations.length > 1) {
+        for (var i = 0; i < id.migrations.length; i++) {
+          var m = id.migrations[i];
+          var div = document.createElement("div");
+          div.style.cssText = "font-size:11px;color:#888";
+          div.textContent = nameOf(m.newPubkey) + " (whitelist: " + m.whitelistEventId.slice(0, 8) + "...)";
+          claimsEl.appendChild(div);
+        }
+      }
+    }
+
+    // =========================================================================
+    // RELAY MANAGEMENT
+    // =========================================================================
+    function updateRelayStatus() {
+      var container = document.getElementById("relay-status");
+      container.textContent = "";
+      for (var i = 0; i < RELAYS.length; i++) {
+        var r = RELAYS[i];
+        var dot = document.createElement("span");
+        dot.className = "relay-dot connected";
+        dot.title = r;
+        container.appendChild(dot);
+        var label = document.createElement("span");
+        label.style.cssText = "font-size:10px;margin-right:6px;color:#888";
+        label.textContent = new URL(r).hostname.split(".")[0];
+        container.appendChild(label);
+      }
+    }
+
+    function subscribe(pubkeys) {
+      var filters = [];
+      if (pubkeys && pubkeys.length > 0) {
+        filters.push({ kinds: [0, 1], authors: pubkeys, since: Math.floor(Date.now() / 1000) - 3600 });
       }
       filters.push({ kinds: [1776, 1040, 1777] });
-
       return state.pool.subscribeMany(RELAYS, filters, {
         onevent: processEvent,
-        oneose: () => addFeedEntry("system", "EOSE — caught up with relay history"),
+        oneose: function() { addSystemLog("EOSE - caught up with relay history"); },
       });
     }
 
-    let currentSub = subscribe();
+    // =========================================================================
+    // SCENARIO ACTIONS
+    // =========================================================================
+    function publishProfiles() {
+      var ds = state.loadedDs;
+      if (!ds) return;
+      var profiles = [
+        { name: "Chuck", sk: ds.keys.identity.sk },
+        { name: "Not-Chuck", sk: ds.keys.recovery.sk },
+        { name: "Evil-Chuck", sk: ds.keys.evil.sk },
+      ];
+      for (var i = 0; i < profiles.length; i++) {
+        var p = profiles[i];
+        var ev = finalizeEvent({
+          kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
+          content: JSON.stringify({ name: p.name }),
+        }, hexToBytes(p.sk));
+        processAndPublish(ev);
+        addEventCard(ev);
+      }
+    }
 
-    // --- Tick loop for dispute period expiry ---
-    setInterval(() => {
-      const accepted = state.store.tick();
-      for (const pubkey of accepted) {
-        const name = state.store.getIdentity(pubkey)?.name ?? npubEncode(pubkey).slice(0, 12);
-        addFeedEntry("system", `ACCEPTED — ${name} migration finalized`);
+    function ensureOtsEvents() {
+      var ds = state.loadedDs;
+      if (!ds) return;
+      var identitySkBytes = hexToBytes(ds.keys.identity.sk);
+      var whitelists = [ds.legitimateWhitelist, ds.attackerWhitelist];
+      for (var i = 0; i < whitelists.length; i++) {
+        var wl = whitelists[i];
+        if (!wl.otsEvent && wl.otsProofBase64 && wl.event) {
+          wl.otsEvent = finalizeEvent({
+            kind: 1040, content: wl.otsProofBase64,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [["e", wl.event.id, RELAYS[0]], ["k", "1776"]],
+          }, identitySkBytes);
+        }
+      }
+    }
+
+    function publishWhitelist(which) {
+      var ds = state.loadedDs;
+      if (!ds) return;
+      ensureOtsEvents();
+      var wl = which === "legitimate" ? ds.legitimateWhitelist : ds.attackerWhitelist;
+      var whitelistName = which === "legitimate" ? "Not-Chuck" : "Evil-Chuck";
+      processAndPublish(wl.event);
+      addEventCard(wl.event);
+      processAndPublish(wl.otsEvent);
+      addEventCard(wl.otsEvent);
+      addSystemLog("Chuck whitelisted " + whitelistName + " + OTS attestation published");
+    }
+
+    function publishMigration(who) {
+      var ds = state.loadedDs;
+      if (!ds) return;
+      ensureOtsEvents();
+      var isLegit = who === "legitimate";
+      var sk = isLegit ? ds.keys.recovery.sk : ds.keys.evil.sk;
+      var wl = isLegit ? ds.legitimateWhitelist : ds.attackerWhitelist;
+      var name = isLegit ? "Not-Chuck" : "Evil-Chuck";
+      var migration = createMigrationEvent(hexToBytes(sk), ds.keys.identity.pubkey, wl.event.id, wl.otsEvent.id, RELAYS);
+      processAndPublish(migration);
+      addEventCard(migration);
+      addSystemLog(name + " published migration claim (kind:1777)");
+    }
+
+    function publishNote(who, text) {
+      var ds = state.loadedDs;
+      if (!ds) return;
+      var keyMap = { "Chuck": ds.keys.identity.sk, "Not-Chuck": ds.keys.recovery.sk, "Evil-Chuck": ds.keys.evil.sk };
+      var sk = keyMap[who];
+      if (!sk) return;
+      var ev = finalizeEvent({
+        kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: text,
+      }, hexToBytes(sk));
+      processAndPublish(ev);
+      addEventCard(ev);
+    }
+
+    // =========================================================================
+    // SCENARIO DEFINITIONS
+    // =========================================================================
+    var SCENARIOS = [
+      {
+        id: "happy-migration",
+        title: "1. Happy Migration",
+        description: "Chuck loses his key. Not-Chuck, the pre-authorized recovery key, takes over. No attacker involved.",
+        steps: [
+          {
+            narration: "We publish profiles for our 3 actors on live Nostr relays. Chuck is the identity owner, Not-Chuck is his recovery key, Evil-Chuck is the attacker (unused in this scenario).",
+            buttons: [{ label: "Publish Profiles", action: "publishProfiles", color: "#1a237e" }],
+          },
+          {
+            narration: "Chuck whitelists Not-Chuck as his recovery key by publishing a kind:1776 event. This is timestamped via OpenTimestamps (kind:1040) to anchor it to Bitcoin. This is the pre-rotation commitment \u2014 created BEFORE anything goes wrong.",
+            buttons: [{ label: "Chuck whitelists Not-Chuck", action: "publishLegitWhitelist", color: "#9c27b0" }],
+          },
+          {
+            narration: "Chuck's key is compromised! Not-Chuck activates recovery by publishing a migration claim (kind:1777) referencing the whitelist and OTS proof. This starts the dispute period \u2014 42 seconds in our demo, 21 days in production.",
+            buttons: [{ label: "Not-Chuck claims Chuck's identity", action: "publishLegitMigration", color: "#1b5e20" }],
+          },
+          {
+            narration: "The dispute period is running. Anyone with a competing whitelist can challenge during this window. Watch the timer below \u2014 when it expires with no challenge, the migration is accepted.",
+            buttons: [{ label: "Waiting for dispute period...", action: "noop", color: "#555", disabled: true }],
+            autoComplete: "disputeExpires",
+          },
+          {
+            narration: "Migration accepted! Not-Chuck is now the successor of Chuck's identity. Let's prove identity continuity \u2014 post a note as Not-Chuck and see it attributed to Chuck.",
+            buttons: [{ label: "Post 'GM! I'm still Chuck' as Not-Chuck", action: "postAsNotChuck", color: "#1b5e20" }],
+          },
+        ],
+      },
+      {
+        id: "attacker-defeated",
+        title: "2. Attacker Defeated",
+        description: "Evil-Chuck compromised Chuck's key and created a whitelist. But Chuck's legitimate whitelist was timestamped FIRST. The earlier OTS proof wins.",
+        steps: [
+          {
+            narration: "Publish profiles for all actors on live Nostr relays.",
+            buttons: [{ label: "Publish Profiles", action: "publishProfiles", color: "#1a237e" }],
+          },
+          {
+            narration: "Two whitelists exist: Chuck's legitimate one (whitelisting Not-Chuck, created first) and the attacker's (whitelisting Evil-Chuck, created later using the compromised key). Both are real kind:1776 events with OTS attestations.",
+            buttons: [
+              { label: "Publish legitimate whitelist (Chuck \u2192 Not-Chuck)", action: "publishLegitWhitelist", color: "#9c27b0" },
+              { label: "Publish attacker whitelist (Chuck \u2192 Evil-Chuck)", action: "publishEvilWhitelist", color: "#b71c1c" },
+            ],
+          },
+          {
+            narration: "Evil-Chuck strikes first! They publish a migration claim. The dispute period starts.",
+            buttons: [{ label: "Evil-Chuck claims Chuck's identity", action: "publishEvilMigration", color: "#b71c1c" }],
+          },
+          {
+            narration: "Not-Chuck notices the attack and counter-claims. Now we have COMPETING migrations. The client detects this and triggers OTS timestamp comparison.",
+            buttons: [{ label: "Not-Chuck counter-claims", action: "publishLegitMigration", color: "#1b5e20" }],
+          },
+          {
+            narration: "OTS resolution: the client compares Bitcoin-anchored timestamps. Not-Chuck's whitelist was timestamped earlier \u2014 Not-Chuck wins. Evil-Chuck's claim is dropped.",
+            buttons: [{ label: "Resolve via OTS timestamps", action: "resolveOTS", color: "#ff9800" }],
+          },
+          {
+            narration: "Not-Chuck has won. Let's confirm identity continuity.",
+            buttons: [{ label: "Post 'Attacker defeated!' as Not-Chuck", action: "postAttackerDefeated", color: "#1b5e20" }],
+          },
+        ],
+      },
+      {
+        id: "attacker-wins",
+        title: "3. Attacker Wins (Flipped OTS)",
+        description: "What if the attacker's whitelist has an EARLIER timestamp? The protocol is fair \u2014 earliest OTS wins, regardless of intent. Uses mock timestamps.",
+        steps: [
+          {
+            narration: "Publish profiles. In this scenario, we simulate the attacker having created their whitelist BEFORE the legitimate one.",
+            buttons: [{ label: "Publish Profiles", action: "publishProfiles", color: "#1a237e" }],
+          },
+          {
+            narration: "Both whitelists are published. The key difference: Evil-Chuck's whitelist has a mock OTS timestamp that is EARLIER than Not-Chuck's. In reality, this would mean the attacker had access to Chuck's key before Chuck set up recovery.",
+            buttons: [{ label: "Publish both whitelists (evil has earlier OTS)", action: "publishBothWhitelists", color: "#9c27b0" }],
+          },
+          {
+            narration: "Both sides claim Chuck's identity. Competing migrations detected.",
+            buttons: [
+              { label: "Evil-Chuck claims", action: "publishEvilMigration", color: "#b71c1c" },
+              { label: "Not-Chuck claims", action: "publishLegitMigration", color: "#1b5e20" },
+            ],
+          },
+          {
+            narration: "OTS resolution with mock timestamps: Evil-Chuck's whitelist has the earlier timestamp, so Evil-Chuck wins. The protocol doesn't know intent \u2014 it only knows time.",
+            buttons: [{ label: "Resolve via OTS (evil wins)", action: "resolveOTSEvilWins", color: "#f44336" }],
+          },
+          {
+            narration: "Evil-Chuck is now recognized as Chuck's successor. This shows why it's critical to set up recovery BEFORE your key is compromised. Pre-rotation is insurance \u2014 it only works if you do it first.",
+            buttons: [{ label: "Post as Evil-Chuck (shows as Chuck)", action: "postAsEvilChuck", color: "#b71c1c" }],
+          },
+        ],
+      },
+      {
+        id: "withholding",
+        title: "4. Withholding Defense",
+        description: "Attacker creates events with old timestamps and holds them, publishing all at once. The client defends by tracking first-seen time.",
+        steps: [
+          {
+            narration: "Setup: Profiles and whitelists published normally.",
+            buttons: [{ label: "Publish Profiles + Whitelists", action: "publishProfilesAndWhitelists", color: "#1a237e" }],
+          },
+          {
+            narration: "The attacker publishes a migration claim with an old created_at (simulating held events). But look at the state inspector \u2014 firstSeenAt is NOW. The client uses firstSeenAt, not created_at, to start the dispute period.",
+            buttons: [{ label: "Attacker publishes held migration", action: "publishWithheldMigration", color: "#b71c1c" }],
+          },
+          {
+            narration: "The dispute period starts from when the CLIENT first saw the event, not from the event's timestamp. Chuck has the full dispute window to respond.",
+            buttons: [{ label: "Show firstSeenAt vs created_at", action: "showWithholdingDefense", color: "#ff9800" }],
+          },
+          {
+            narration: "Chuck (via Not-Chuck) counter-claims within the dispute window. Withholding attack defeated.",
+            buttons: [{ label: "Not-Chuck counter-claims", action: "publishLegitMigration", color: "#1b5e20" }],
+          },
+        ],
+      },
+      {
+        id: "chain-migration",
+        title: "5. Chain Migration (A\u2192B\u2192C)",
+        description: "Identity migrates through a chain: Chuck (A) \u2192 Not-Chuck (B) \u2192 Evil-Chuck (C). Events by C resolve to A.",
+        steps: [
+          {
+            narration: "We use all 3 actors as a chain: Chuck (A) \u2192 Not-Chuck (B) \u2192 Evil-Chuck (C). In this scenario Evil-Chuck is NOT an attacker \u2014 they're the next successor.",
+            buttons: [{ label: "Publish Profiles", action: "publishProfiles", color: "#1a237e" }],
+          },
+          {
+            narration: "First link: Chuck whitelists Not-Chuck and the migration is claimed.",
+            buttons: [
+              { label: "Chuck whitelists Not-Chuck + OTS", action: "publishLegitWhitelist", color: "#9c27b0" },
+              { label: "Not-Chuck claims Chuck's identity", action: "publishLegitMigration", color: "#1b5e20" },
+            ],
+          },
+          {
+            narration: "Wait for the first migration to be accepted (42s dispute period).",
+            buttons: [{ label: "Waiting for first migration...", action: "noop", color: "#555", disabled: true }],
+            autoComplete: "disputeExpires",
+          },
+          {
+            narration: "First link accepted! Now Not-Chuck (as Chuck's successor) whitelists Evil-Chuck for the next rotation.",
+            buttons: [{ label: "Not-Chuck whitelists Evil-Chuck", action: "chainWhitelistBC", color: "#9c27b0" }],
+          },
+          {
+            narration: "Evil-Chuck claims Not-Chuck's identity (second link in the chain).",
+            buttons: [{ label: "Evil-Chuck claims Not-Chuck's identity", action: "chainMigrationBC", color: "#1b5e20" }],
+          },
+          {
+            narration: "Wait for the second migration to be accepted.",
+            buttons: [{ label: "Waiting for second migration...", action: "noop", color: "#555", disabled: true }],
+            autoComplete: "disputeExpires",
+          },
+          {
+            narration: "Chain complete: A\u2192B\u2192C. Evil-Chuck posting now resolves through the full chain to Chuck's original identity.",
+            buttons: [{ label: "Post 'Chain migration works!' as Evil-Chuck", action: "postAsChainEnd", color: "#1b5e20" }],
+          },
+        ],
+      },
+      {
+        id: "free-play",
+        title: "6. Free Play",
+        description: "All controls available. Create events manually, explore freely.",
+        steps: [
+          {
+            narration: "Free play mode. Use the buttons below to create any events. All events are published to live relays.",
+            buttons: [
+              { label: "Publish Profiles", action: "publishProfiles", color: "#1a237e" },
+              { label: "Whitelist: Chuck \u2192 Not-Chuck", action: "publishLegitWhitelist", color: "#9c27b0" },
+              { label: "Whitelist: Chuck \u2192 Evil-Chuck", action: "publishEvilWhitelist", color: "#9c27b0" },
+              { label: "Not-Chuck claims", action: "publishLegitMigration", color: "#1b5e20" },
+              { label: "Evil-Chuck claims", action: "publishEvilMigration", color: "#b71c1c" },
+              { label: "Resolve OTS", action: "resolveOTS", color: "#ff9800" },
+            ],
+            freePlay: true,
+          },
+        ],
+      },
+    ];
+
+    // =========================================================================
+    // SCENARIO ENGINE
+    // =========================================================================
+    function resetAll() {
+      state.store = new IdentityStore(DISPUTE_PERIOD_MS);
+      state.interpreter = new EventInterpreter(state.store);
+      if (state.subscription) { state.subscription.close(); state.subscription = null; }
+      state.selectedPubkey = null;
+      state.currentScenario = null;
+      state.currentStep = 0;
+      state.completedSteps = new Set();
+      state.seenIds = new Set();
+      state.otsProofCache = new Map();
+      state.loadedDs = null;
+
+      clearFeed();
+      setPlaceholder("event-list", "Events will appear here as you step through the scenario");
+      document.getElementById("identity-list").textContent = "";
+      setPlaceholder("inspector-content", "Click an actor to inspect their state");
+      document.getElementById("dispute-bar").classList.remove("visible");
+      document.getElementById("scenario-title").textContent = "Select a scenario to begin";
+      document.getElementById("scenario-step").textContent = "";
+      document.getElementById("scenario-narration").textContent = "Choose a scenario from the dropdown above, select a demo set, then walk through each step.";
+      document.getElementById("scenario-actions").textContent = "";
+      document.getElementById("scenario-select").value = "";
+
+      state.pool = new SimplePool();
+    }
+
+    function loadScenario(scenarioId) {
+      var scenario = SCENARIOS.find(function(s) { return s.id === scenarioId; });
+      if (!scenario) return;
+
+      var setVal = document.getElementById("demo-set-select").value;
+      if (!setVal) {
+        addSystemLog("Please select a demo set first!");
+        return;
+      }
+
+      resetAll();
+      document.getElementById("scenario-select").value = scenarioId;
+
+      var setNum = parseInt(setVal, 10);
+      var ds = state.demoSets.find(function(d) { return d.set === setNum; });
+      if (!ds) return;
+      state.loadedDs = ds;
+      document.getElementById("demo-set-select").value = setVal;
+
+      state.loadedKeys = {};
+      var names = { identity: "Chuck", recovery: "Not-Chuck", evil: "Evil-Chuck" };
+      for (var entry of Object.entries(names)) {
+        var role = entry[0];
+        var name = entry[1];
+        var k = ds.keys[role];
+        state.loadedKeys[name] = { sk: k.sk, pubkey: k.pubkey, npub: k.npub, role: role };
+      }
+
+      var pubkeys = Object.values(state.loadedKeys).map(function(k) { return k.pubkey; });
+      state.subscription = subscribe(pubkeys);
+
+      state.currentScenario = scenarioId;
+      state.currentStep = 0;
+      state.completedSteps = new Set();
+
+      addSystemLog("Loaded scenario: " + scenario.title + " (demo set " + setNum + ")");
+      renderScenarioStep();
+    }
+
+    function renderScenarioStep() {
+      var scenario = SCENARIOS.find(function(s) { return s.id === state.currentScenario; });
+      if (!scenario) return;
+
+      var step = scenario.steps[state.currentStep];
+      if (!step) return;
+
+      document.getElementById("scenario-title").textContent = scenario.title;
+      document.getElementById("scenario-step").textContent =
+        step.freePlay ? "" : "Step " + (state.currentStep + 1) + " of " + scenario.steps.length;
+      document.getElementById("scenario-narration").textContent = step.narration;
+
+      var actionsDiv = document.getElementById("scenario-actions");
+      actionsDiv.textContent = "";
+
+      for (var i = 0; i < step.buttons.length; i++) {
+        var btn = step.buttons[i];
+        var button = document.createElement("button");
+        button.className = "scenario-btn";
+        button.textContent = btn.label;
+        button.style.background = btn.color || "#1a237e";
+        if (btn.disabled) {
+          button.disabled = true;
+          button.dataset.alwaysDisabled = "true";
+        }
+
+        (function(action, freePlay, autoComplete) {
+          button.addEventListener("click", function() {
+            executeAction(action);
+            if (!freePlay) {
+              this.disabled = true;
+              var allBtns = actionsDiv.querySelectorAll(".scenario-btn");
+              var allDone = true;
+              for (var j = 0; j < allBtns.length; j++) {
+                if (!allBtns[j].dataset.alwaysDisabled && !allBtns[j].disabled) {
+                  allDone = false;
+                  break;
+                }
+              }
+              if (allDone && !autoComplete) {
+                state.completedSteps.add(state.currentStep);
+                if (state.currentStep < scenario.steps.length - 1) {
+                  state.currentStep++;
+                  renderScenarioStep();
+                }
+              }
+            }
+          });
+        })(btn.action, step.freePlay, step.autoComplete);
+
+        actionsDiv.appendChild(button);
+      }
+
+      // Free play: add quick post
+      if (step.freePlay) {
+        var postDiv = document.createElement("div");
+        postDiv.className = "quick-post";
+        postDiv.style.marginTop = "8px";
+
+        var sel = document.createElement("select");
+        var defaultOpt = document.createElement("option");
+        defaultOpt.value = "";
+        defaultOpt.textContent = "Post as...";
+        sel.appendChild(defaultOpt);
+        for (var name of Object.keys(state.loadedKeys)) {
+          var opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          sel.appendChild(opt);
+        }
+
+        var input = document.createElement("input");
+        input.type = "text";
+        input.placeholder = "Type a note...";
+
+        var sendBtn = document.createElement("button");
+        sendBtn.textContent = "Send Note";
+        sendBtn.addEventListener("click", function() {
+          var who = sel.value;
+          var text = input.value.trim();
+          if (!who || !text) return;
+          input.value = "";
+          publishNote(who, text);
+        });
+
+        input.addEventListener("keydown", function(e) {
+          if (e.key === "Enter") { e.preventDefault(); sendBtn.click(); }
+        });
+
+        postDiv.appendChild(sel);
+        postDiv.appendChild(input);
+        postDiv.appendChild(sendBtn);
+        actionsDiv.appendChild(postDiv);
+      }
+    }
+
+    // =========================================================================
+    // ACTION DISPATCH
+    // =========================================================================
+    function executeAction(action) {
+      var ds = state.loadedDs;
+      if (!ds && action !== "noop") {
+        addSystemLog("No demo set loaded!");
+        return;
+      }
+
+      switch (action) {
+        case "noop": break;
+        case "publishProfiles": publishProfiles(); break;
+        case "publishLegitWhitelist": publishWhitelist("legitimate"); break;
+        case "publishEvilWhitelist": publishWhitelist("evil"); break;
+        case "publishBothWhitelists": publishWhitelist("legitimate"); publishWhitelist("evil"); break;
+        case "publishLegitMigration": publishMigration("legitimate"); break;
+        case "publishEvilMigration": publishMigration("evil"); break;
+
+        case "postAsNotChuck":
+          publishNote("Not-Chuck", "GM! I'm still Chuck \u2014 identity recovered via NIP-41");
+          break;
+        case "postAttackerDefeated":
+          publishNote("Not-Chuck", "Attacker defeated! Earlier OTS timestamp wins.");
+          break;
+        case "postAsEvilChuck":
+          publishNote("Evil-Chuck", "I am now Chuck. Earlier OTS timestamp wins, even for attackers.");
+          break;
+        case "postAsChainEnd":
+          publishNote("Evil-Chuck", "Chain migration works! A\u2192B\u2192C \u2014 latest key, still Chuck.");
+          break;
+
+        case "resolveOTS":
+          resolveViaOTS(ds.keys.identity.pubkey);
+          break;
+        case "resolveOTSEvilWins":
+          resolveViaMock(ds.keys.identity.pubkey, ds.keys.evil.pubkey);
+          break;
+
+        case "publishProfilesAndWhitelists":
+          publishProfiles();
+          publishWhitelist("legitimate");
+          publishWhitelist("evil");
+          break;
+
+        case "publishWithheldMigration": {
+          ensureOtsEvents();
+          var sk = hexToBytes(ds.keys.evil.sk);
+          var oldTimestamp = Math.floor(Date.now() / 1000) - 86400 * 30;
+          var migration = finalizeEvent({
+            kind: 1777, content: "",
+            created_at: oldTimestamp,
+            tags: [
+              ["p", ds.keys.identity.pubkey],
+              ["e", ds.attackerWhitelist.event.id],
+              ["proof", ds.attackerWhitelist.otsEvent.id],
+              ["alt", "pubkey migration event"],
+              ["relays"].concat(RELAYS),
+            ],
+          }, sk);
+          processAndPublish(migration, true);
+          addEventCard(migration, true);
+          addSystemLog("Evil-Chuck published WITHHELD migration (created_at: " + new Date(oldTimestamp * 1000).toISOString() + " \u2014 30 days ago!)");
+          break;
+        }
+
+        case "showWithholdingDefense": {
+          var identity = state.store.getIdentity(ds.keys.identity.pubkey);
+          if (identity && identity.migrations.length > 0) {
+            var mig = identity.migrations[0];
+            var firstSeen = new Date(mig.firstSeenAt);
+            addSystemLog("DEFENSE: event created_at is 30 days ago");
+            addSystemLog("DEFENSE: client firstSeenAt = " + firstSeen.toISOString() + " (NOW)");
+            addSystemLog("DEFENSE: Dispute period started from firstSeenAt, not created_at. Attacker's head start is nullified.");
+            state.selectedPubkey = ds.keys.identity.pubkey;
+            updateInspector();
+          }
+          break;
+        }
+
+        case "chainWhitelistBC": {
+          var recoverySk = hexToBytes(ds.keys.recovery.sk);
+          var wlEvent = createWhitelistEvent(recoverySk, ds.keys.evil.pubkey);
+          processAndPublish(wlEvent);
+          addEventCard(wlEvent);
+
+          var otsEvent = finalizeEvent({
+            kind: 1040, content: "MOCK-OTS-CHAIN",
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [["e", wlEvent.id, RELAYS[0]], ["k", "1776"]],
+          }, recoverySk);
+          processAndPublish(otsEvent, true);
+          addEventCard(otsEvent, true);
+
+          ds._chainWhitelist = { event: wlEvent, otsEvent: otsEvent };
+          addSystemLog("Not-Chuck whitelisted Evil-Chuck for chain migration (B\u2192C)");
+          break;
+        }
+
+        case "chainMigrationBC": {
+          if (!ds._chainWhitelist) {
+            addSystemLog("Must whitelist first (B\u2192C)!");
+            return;
+          }
+          var evilSk = hexToBytes(ds.keys.evil.sk);
+          var chainMig = createMigrationEvent(
+            evilSk, ds.keys.recovery.pubkey,
+            ds._chainWhitelist.event.id, ds._chainWhitelist.otsEvent.id, RELAYS,
+          );
+          processAndPublish(chainMig, true);
+          addEventCard(chainMig, true);
+          addSystemLog("Evil-Chuck claims Not-Chuck's identity (chain link B\u2192C)");
+          break;
+        }
+
+        default:
+          addSystemLog("Unknown action: " + action);
+      }
+    }
+
+    // =========================================================================
+    // TICK LOOP
+    // =========================================================================
+    setInterval(function() {
+      if (!state.store) return;
+      var accepted = state.store.tick();
+      for (var i = 0; i < accepted.length; i++) {
+        addSystemLog("ACCEPTED \u2014 " + nameOf(accepted[i]) + " migration finalized after dispute period");
       }
       if (accepted.length > 0) {
         updateIdentityCards();
         updateInspector();
         updateDisputeBar();
       }
+
+      // Auto-advance steps waiting for dispute expiry
+      if (state.currentScenario) {
+        var scenario = SCENARIOS.find(function(s) { return s.id === state.currentScenario; });
+        if (scenario) {
+          var step = scenario.steps[state.currentStep];
+          if (step && step.autoComplete === "disputeExpires" && accepted.length > 0) {
+            state.completedSteps.add(state.currentStep);
+            if (state.currentStep < scenario.steps.length - 1) {
+              state.currentStep++;
+              renderScenarioStep();
+            }
+          }
+        }
+      }
+
+      updateDisputeBar();
     }, 1000);
 
-    // --- Hex-to-bytes helper ---
-    function hexToBytes(hex) {
-      const bytes = new Uint8Array(hex.length / 2);
-      for (let i = 0; i < hex.length; i += 2) {
-        bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
-      }
-      return bytes;
-    }
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    async function init() {
+      state.pool = new SimplePool();
+      state.store = new IdentityStore(DISPUTE_PERIOD_MS);
+      state.interpreter = new EventInterpreter(state.store);
+      updateRelayStatus();
 
-    // --- Quick Post handler ---
-    document.getElementById("btn-post").addEventListener("click", async () => {
-      const name = document.getElementById("post-as").value;
-      const textEl = document.getElementById("post-text");
-      const text = textEl.value.trim();
-      if (!name || !text) return;
-
-      // Clear immediately to prevent double-fire from Enter + implicit click
-      textEl.value = "";
-
-      const key = state.loadedKeys[name];
-      if (!key) return;
-
-      const skBytes = hexToBytes(key.sk);
-      const event = finalizeEvent({
-        kind: 1,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [],
-        content: text,
-      }, skBytes);
-
-      const results = await Promise.allSettled(state.pool.publish(RELAYS, event));
-      const ok = results.filter((r) => r.status === "fulfilled").length;
-      addFeedEntry("system", `Published kind:1 as ${name} → ${ok}/${RELAYS.length} relays`);
-
-      processEvent(event);
-    });
-
-    document.getElementById("post-text").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        document.getElementById("btn-post").click();
-      }
-    });
-
-    // --- Demo event publishing ---
-    function publishDemoEvents(ds) {
-      // Publish profiles so names show up
-      const profiles = [
-        { name: "Chuck", sk: ds.keys.identity.sk },
-        { name: "Not-Chuck", sk: ds.keys.recovery.sk },
-        { name: "Evil-Chuck", sk: ds.keys.evil.sk },
-      ];
-
-      for (const p of profiles) {
-        const skBytes = hexToBytes(p.sk);
-        const profileEvent = finalizeEvent({
-          kind: 0,
-          created_at: Math.floor(Date.now() / 1000),
-          tags: [],
-          content: JSON.stringify({ name: p.name }),
-        }, skBytes);
-        processEvent(profileEvent);
-        Promise.allSettled(state.pool.publish(RELAYS, profileEvent));
-      }
-
-      // Create kind:1040 OTS events on the fly if demo set only has raw proofs
-      const identitySkBytes = hexToBytes(ds.keys.identity.sk);
-      for (const wl of [ds.legitimateWhitelist, ds.attackerWhitelist]) {
-        if (!wl.otsEvent && wl.otsProofBase64 && wl.event) {
-          wl.otsEvent = finalizeEvent({
-            kind: 1040,
-            content: wl.otsProofBase64,
-            created_at: Math.floor(Date.now() / 1000),
-            tags: [
-              ["e", wl.event.id, RELAYS[0]],
-              ["k", "1776"],
-            ],
-          }, identitySkBytes);
+      try {
+        var resp = await fetch("/api/demo-sets");
+        state.demoSets = await resp.json();
+        var sel = document.getElementById("demo-set-select");
+        for (var i = 0; i < state.demoSets.length; i++) {
+          var ds = state.demoSets[i];
+          var opt = document.createElement("option");
+          opt.value = String(ds.set);
+          opt.textContent = "Set " + ds.set + " (" + ds.otsStatus + ")";
+          sel.appendChild(opt);
         }
+        if (state.demoSets.length > 0) sel.value = String(state.demoSets[0].set);
+      } catch (e) {
+        addSystemLog("Failed to load demo sets: " + e.message);
       }
 
-      // Publish NIP-41 events (whitelists + OTS), skip any remaining nulls
-      const events = [
-        ds.legitimateWhitelist.event,
-        ds.legitimateWhitelist.otsEvent,
-        ds.attackerWhitelist.event,
-        ds.attackerWhitelist.otsEvent,
-      ].filter(Boolean);
-
-      for (const event of events) {
-        processEvent(event);
-        Promise.allSettled(state.pool.publish(RELAYS, event));
+      var scenarioSel = document.getElementById("scenario-select");
+      for (var i = 0; i < SCENARIOS.length; i++) {
+        var s = SCENARIOS[i];
+        var opt = document.createElement("option");
+        opt.value = s.id;
+        opt.textContent = s.title;
+        scenarioSel.appendChild(opt);
       }
 
-      addFeedEntry("system", `Published ${profiles.length + events.length} events from set ${ds.set}`);
-      addMigrationButtons(ds);
-    }
-
-    // --- Migration trigger buttons ---
-    function addMigrationButtons(ds) {
-      const sidebar = document.getElementById("identity-list");
-
-      const container = document.createElement("div");
-      container.style.cssText = "padding:4px;font-size:12px;";
-      container.className = "demo-actions";
-
-      const header = document.createElement("div");
-      header.style.cssText = "color:#666;margin:4px 0";
-      header.textContent = "DEMO ACTIONS";
-      container.appendChild(header);
-
-      // Evil migration button
-      const evilBtn = document.createElement("button");
-      evilBtn.textContent = "Evil-Chuck migrates";
-      evilBtn.style.cssText = "font-family:monospace;font-size:11px;background:#b71c1c;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
-      evilBtn.addEventListener("click", () => {
-        const skBytes = hexToBytes(ds.keys.evil.sk);
-        const migration = createMigrationEvent(
-          skBytes,
-          ds.keys.identity.pubkey,
-          ds.attackerWhitelist.event.id,
-          ds.attackerWhitelist.otsEvent.id,
-        );
-        processEvent(migration);
-        Promise.allSettled(state.pool.publish(RELAYS, migration));
-        addFeedEntry("system", "Evil-Chuck published migration claim!");
+      document.getElementById("scenario-select").addEventListener("change", function(e) {
+        if (e.target.value) loadScenario(e.target.value);
       });
-      container.appendChild(evilBtn);
 
-      // Legitimate migration button
-      const legitBtn = document.createElement("button");
-      legitBtn.textContent = "Not-Chuck migrates";
-      legitBtn.style.cssText = "font-family:monospace;font-size:11px;background:#1b5e20;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
-      legitBtn.addEventListener("click", () => {
-        const skBytes = hexToBytes(ds.keys.recovery.sk);
-        const migration = createMigrationEvent(
-          skBytes,
-          ds.keys.identity.pubkey,
-          ds.legitimateWhitelist.event.id,
-          ds.legitimateWhitelist.otsEvent.id,
-        );
-        processEvent(migration);
-        Promise.allSettled(state.pool.publish(RELAYS, migration));
-        addFeedEntry("system", "Not-Chuck published migration claim!");
-      });
-      container.appendChild(legitBtn);
-
-      sidebar.appendChild(container);
+      document.getElementById("btn-reset").addEventListener("click", resetAll);
     }
 
-    // --- UI update functions ---
-    function updateIdentityCards() {
-      const sidebar = document.getElementById("identity-list");
-      // Preserve demo action buttons (if any) before clearing
-      const demoActions = sidebar.querySelector(".demo-actions");
-      sidebar.textContent = "";
-      if (demoActions) sidebar.appendChild(demoActions);
-
-      const identities = state.store.getAllIdentities();
-
-      for (const id of identities) {
-        const card = document.createElement("div");
-        card.className = `identity-card${state.selectedPubkey === id.pubkey ? " selected" : ""}`;
-
-        const nameDiv = document.createElement("div");
-        nameDiv.className = "name";
-        nameDiv.textContent = id.name ?? "unknown";
-        card.appendChild(nameDiv);
-
-        const npubDiv = document.createElement("div");
-        npubDiv.className = "npub";
-        npubDiv.textContent = `${npubEncode(id.pubkey).slice(0, 16)}...`;
-        card.appendChild(npubDiv);
-
-        const badge = document.createElement("span");
-        badge.className = `badge badge-${id.migrationStatus}`;
-        badge.textContent = id.migrationStatus;
-        card.appendChild(badge);
-
-        const meta = document.createElement("div");
-        meta.className = "meta";
-        meta.style.cssText = "font-size:10px;color:#666;margin-top:4px";
-        meta.textContent = `Whitelists: ${id.whitelists.length} | Migrations: ${id.migrations.length}`;
-        card.appendChild(meta);
-
-        const resolved = state.store.resolveIdentity(id.pubkey);
-        if (resolved !== id.pubkey) {
-          const chain = document.createElement("div");
-          chain.className = "meta";
-          chain.style.cssText = "font-size:10px;color:#7c4dff;margin-top:2px";
-          chain.textContent = `→ ${npubEncode(resolved).slice(0, 16)}...`;
-          card.appendChild(chain);
-        }
-
-        card.addEventListener("click", () => {
-          state.selectedPubkey = id.pubkey;
-          updateIdentityCards();
-          updateInspector();
-        });
-
-        sidebar.appendChild(card);
-      }
-    }
-    function updateInspector() {
-      const inspector = document.getElementById("inspector-content");
-      inspector.textContent = "";
-
-      if (!state.selectedPubkey) {
-        const placeholder = document.createElement("div");
-        placeholder.className = "placeholder";
-        placeholder.textContent = "Select an identity to inspect";
-        inspector.appendChild(placeholder);
-        return;
-      }
-
-      const identity = state.store.getIdentity(state.selectedPubkey);
-      if (!identity) {
-        inspector.textContent = "Identity not found";
-        return;
-      }
-
-      const pre = document.createElement("pre");
-      pre.style.cssText = "font-size:11px;color:#aaa;white-space:pre-wrap;word-break:break-all";
-      let text = JSON.stringify(identity, null, 2);
-
-      const resolved = state.store.resolveIdentity(identity.pubkey);
-      if (resolved !== identity.pubkey) {
-        text += `\n\n// resolveIdentity() chain:\n// ${npubEncode(identity.pubkey).slice(0, 16)}... → ${npubEncode(resolved).slice(0, 16)}...`;
-      }
-
-      pre.textContent = text;
-      inspector.appendChild(pre);
-    }
-    function updateDisputeBar() {
-      const bar = document.getElementById("dispute-bar");
-      const textEl = document.getElementById("dispute-text");
-      const fillEl = document.getElementById("dispute-fill");
-      const claimsEl = document.getElementById("dispute-claims");
-
-      const identities = state.store.getAllIdentities();
-      const active = identities.filter((id) =>
-        id.migrationStatus === "pending" || id.migrationStatus === "competing"
-      );
-
-      if (active.length === 0) {
-        bar.classList.remove("visible");
-        return;
-      }
-
-      bar.classList.add("visible");
-
-      const id = active[0];
-      const migration = id.migrations[0];
-      if (!migration) return;
-
-      const elapsed = Date.now() - migration.firstSeenAt;
-      const remaining = Math.max(0, DISPUTE_PERIOD_MS - elapsed);
-      const pct = Math.min(100, (elapsed / DISPUTE_PERIOD_MS) * 100);
-
-      textEl.textContent = `Dispute: ${id.name ?? npubEncode(id.pubkey).slice(0, 12)} — ${id.migrationStatus.toUpperCase()} — ${Math.ceil(remaining / 1000)}s remaining`;
-      fillEl.style.width = `${pct}%`;
-
-      // List competing claims using safe DOM
-      claimsEl.textContent = "";
-      if (id.migrationStatus === "competing" && id.migrations.length > 1) {
-        for (let i = 0; i < id.migrations.length; i++) {
-          const m = id.migrations[i];
-          const div = document.createElement("div");
-          div.style.cssText = "font-size:11px;color:#888";
-          div.textContent = `${i + 1}. ${npubEncode(m.newPubkey).slice(0, 16)}... (whitelist: ${m.whitelistEventId.slice(0, 8)}...)`;
-          claimsEl.appendChild(div);
-        }
-      }
-    }
-
-    // Update dispute bar every second (separate from tick)
-    setInterval(updateDisputeBar, 1000);
+    init();
   </script>
 </body>
 </html>
