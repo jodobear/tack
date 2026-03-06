@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NIP-41 Web Inspector</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background: #1a1a2e;
+      color: #eee;
+      font-family: "SF Mono", "Cascadia Code", "Fira Code", "JetBrains Mono", monospace;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* --- Topbar --- */
+    #topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      background: #16213e;
+      border-bottom: 1px solid #333;
+      flex-shrink: 0;
+    }
+
+    #topbar .relay-dots {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .relay-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #555;
+    }
+
+    .relay-dot.connected {
+      background: #4caf50;
+    }
+
+    .relay-dot.error {
+      background: #f44336;
+    }
+
+    #topbar .separator {
+      width: 1px;
+      height: 20px;
+      background: #444;
+    }
+
+    #topbar label {
+      color: #888;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    #topbar select,
+    #topbar input,
+    #topbar button {
+      background: #0f3460;
+      border: 1px solid #444;
+      color: #eee;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 3px;
+    }
+
+    #topbar select:focus,
+    #topbar input:focus {
+      outline: none;
+      border-color: #5c6bc0;
+    }
+
+    #topbar button {
+      cursor: pointer;
+      background: #1a237e;
+    }
+
+    #topbar button:hover {
+      background: #283593;
+    }
+
+    #topbar input[type="text"] {
+      width: 200px;
+    }
+
+    .topbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .topbar-spacer {
+      flex: 1;
+    }
+
+    /* --- Main Area --- */
+    #main {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* --- Sidebar --- */
+    #sidebar {
+      width: 250px;
+      min-width: 250px;
+      border-right: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+      background: #16213e;
+    }
+
+    .panel-header {
+      padding: 8px 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #888;
+      border-bottom: 1px solid #333;
+      background: #0f3460;
+      flex-shrink: 0;
+    }
+
+    #sidebar .identity-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px;
+    }
+
+    /* Identity card styles */
+    .identity-card {
+      padding: 8px;
+      margin: 4px 0;
+      border-radius: 4px;
+      border: 1px solid #333;
+      cursor: pointer;
+      background: #1a1a2e;
+    }
+
+    .identity-card:hover {
+      border-color: #5c6bc0;
+    }
+
+    .identity-card.selected {
+      border-color: #7c4dff;
+      background: #1a1a3e;
+    }
+
+    .identity-card .name {
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .identity-card .npub {
+      font-size: 10px;
+      color: #666;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .identity-card .badge {
+      display: inline-block;
+      font-size: 9px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 4px;
+    }
+
+    .badge-none {
+      background: #555;
+      color: #ccc;
+    }
+
+    .badge-pending {
+      background: #ffc107;
+      color: #000;
+    }
+
+    .badge-competing {
+      background: #f44336;
+      color: #fff;
+    }
+
+    .badge-accepted {
+      background: #4caf50;
+      color: #fff;
+    }
+
+    /* --- Right Side --- */
+    #right {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* --- Feed --- */
+    #feed {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid #333;
+      min-height: 0;
+    }
+
+    #feed .event-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 8px;
+    }
+
+    .event-row {
+      padding: 4px 8px;
+      margin: 2px 0;
+      border-radius: 3px;
+      font-size: 12px;
+      border-left: 3px solid transparent;
+    }
+
+    .event-row .event-time {
+      color: #666;
+      font-size: 10px;
+      margin-right: 8px;
+    }
+
+    .event-row .event-kind {
+      font-weight: 600;
+      margin-right: 8px;
+    }
+
+    .event-row .event-author {
+      color: #888;
+      margin-right: 8px;
+    }
+
+    .event-row .event-content {
+      color: #bbb;
+    }
+
+    .kind-1776 { border-left-color: #9c27b0; }
+    .kind-1776 .event-kind { color: #9c27b0; }
+
+    .kind-1040 { border-left-color: #ff9800; }
+    .kind-1040 .event-kind { color: #ff9800; }
+
+    .kind-1777 { border-left-color: #f44336; }
+    .kind-1777 .event-kind { color: #f44336; }
+
+    .kind-0 { border-left-color: #888; }
+    .kind-0 .event-kind { color: #888; }
+
+    .kind-1 { border-left-color: #eee; }
+    .kind-1 .event-kind { color: #eee; }
+
+    .kind-system { border-left-color: #00bcd4; }
+    .kind-system .event-kind { color: #00bcd4; }
+
+    .placeholder {
+      color: #555;
+      font-style: italic;
+      padding: 20px;
+      text-align: center;
+    }
+
+    /* --- Inspector --- */
+    #inspector {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 200px;
+    }
+
+    #inspector .inspector-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 12px;
+    }
+
+    /* --- Dispute Bar --- */
+    #dispute-bar {
+      display: none;
+      padding: 8px 12px;
+      background: #3e1a1a;
+      border-top: 1px solid #f44336;
+      flex-shrink: 0;
+    }
+
+    #dispute-bar.visible {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #dispute-bar .dispute-label {
+      color: #f44336;
+      font-weight: 600;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    #dispute-bar .progress-track {
+      flex: 1;
+      height: 6px;
+      background: #333;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    #dispute-bar .progress-fill {
+      height: 100%;
+      background: #f44336;
+      border-radius: 3px;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    #dispute-bar .dispute-time {
+      color: #888;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    /* --- Scrollbar --- */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: #333;
+      border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: #555;
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="topbar">
+      <div class="relay-dots" id="relay-status"></div>
+      <div class="separator"></div>
+
+      <div class="topbar-group">
+        <label for="demo-select">Demo</label>
+        <select id="demo-select">
+          <option value="">-- select --</option>
+        </select>
+        <button id="btn-load-demo" type="button">Load</button>
+      </div>
+
+      <div class="separator"></div>
+
+      <div class="topbar-group">
+        <label for="post-as">Post as</label>
+        <select id="post-as">
+          <option value="">-- identity --</option>
+        </select>
+        <input type="text" id="post-text" placeholder="Type a note...">
+        <button id="btn-post" type="button">Send</button>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <span id="topbar-status" style="color: #555; font-size: 11px;">ready</span>
+    </div>
+
+    <div id="main">
+      <div id="sidebar">
+        <div class="panel-header">Identities</div>
+        <div class="identity-list" id="identity-list"></div>
+      </div>
+
+      <div id="right">
+        <div id="feed">
+          <div class="panel-header">Event Feed</div>
+          <div class="event-list" id="event-list">
+            <div class="placeholder">Waiting for events...</div>
+          </div>
+        </div>
+
+        <div id="inspector">
+          <div class="panel-header">State Inspector</div>
+          <div class="inspector-content" id="inspector-content">
+            <div class="placeholder">Select an identity to inspect</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="dispute-bar">
+      <span class="dispute-label" id="dispute-text">DISPUTE WINDOW</span>
+      <div class="progress-track">
+        <div class="progress-fill" id="dispute-fill"></div>
+      </div>
+      <div class="dispute-time" id="dispute-claims"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      createMigrationEvent,
+      EventInterpreter,
+      finalizeEvent,
+      getPublicKey,
+      IdentityStore,
+      npubEncode,
+      SimplePool,
+    } from "/bundle.js";
+
+    window.__inspector = {
+      store: null,
+      interpreter: null,
+      pool: null,
+      relays: [],
+      demoSets: [],
+      loadedKeys: {},
+      selectedPubkey: null,
+    };
+
+    function addFeedEntry(kind, text, event = null) {
+      const feed = document.getElementById("event-list");
+      // Clear placeholder on first entry
+      const placeholder = feed.querySelector(".placeholder");
+      if (placeholder) placeholder.remove();
+
+      const div = document.createElement("div");
+      div.className = `event-row kind-${kind}`;
+
+      const kindSpan = document.createElement("span");
+      kindSpan.className = "event-kind";
+      kindSpan.textContent = String(kind);
+      div.appendChild(kindSpan);
+
+      const textNode = document.createTextNode(` ${text}`);
+      div.appendChild(textNode);
+
+      const tsSpan = document.createElement("span");
+      tsSpan.className = "event-time";
+      tsSpan.textContent = new Date().toLocaleTimeString();
+      div.appendChild(tsSpan);
+
+      // Click to expand event JSON
+      if (event) {
+        div.style.cursor = "pointer";
+        div.addEventListener("click", () => {
+          const existing = div.nextElementSibling;
+          if (existing?.classList.contains("feed-expanded")) {
+            existing.remove();
+          } else {
+            const pre = document.createElement("div");
+            pre.className = "feed-expanded";
+            pre.style.cssText =
+              "background:#111;padding:8px;margin:2px 0;font-size:11px;border-radius:3px;white-space:pre-wrap;word-break:break-all;color:#888;max-height:200px;overflow-y:auto";
+            pre.textContent = JSON.stringify(event, null, 2);
+            div.after(pre);
+          }
+        });
+      }
+
+      feed.appendChild(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    const state = window.__inspector;
+
+    async function loadDemoSets() {
+      const resp = await fetch("/api/demo-sets");
+      state.demoSets = await resp.json();
+      const sel = document.getElementById("demo-select");
+      // Clear existing options except first
+      while (sel.options.length > 1) sel.remove(1);
+      for (const ds of state.demoSets) {
+        const opt = document.createElement("option");
+        opt.value = String(ds.set);
+        opt.textContent = `Set ${ds.set} (${ds.otsStatus})`;
+        sel.appendChild(opt);
+      }
+    }
+
+    function loadDemoSet(setNumber) {
+      const ds = state.demoSets.find((d) => d.set === setNumber);
+      if (!ds) return;
+
+      state.loadedKeys = {};
+      const names = {
+        identity: "Chuck",
+        recovery: "Not-Chuck",
+        evil: "Evil-Chuck",
+      };
+      for (const [role, name] of Object.entries(names)) {
+        const k = ds.keys[role];
+        state.loadedKeys[name] = {
+          sk: k.sk,
+          pubkey: k.pubkey,
+          npub: k.npub,
+          role,
+        };
+      }
+
+      // Update "Post as" dropdown
+      const postAs = document.getElementById("post-as");
+      while (postAs.options.length > 1) postAs.remove(1);
+      for (const [name, k] of Object.entries(state.loadedKeys)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = `${name} (${k.npub.slice(0, 12)}...)`;
+        postAs.appendChild(opt);
+      }
+
+      addFeedEntry(
+        "system",
+        `Loaded demo set ${setNumber} — ${ds.otsStatus}`,
+      );
+
+      // Re-subscribe with loaded pubkeys
+      if (currentSub) currentSub.close();
+      const pubkeys = Object.values(state.loadedKeys).map((k) => k.pubkey);
+      currentSub = subscribe(pubkeys);
+      addFeedEntry("system", `Subscribed to ${pubkeys.length} pubkeys on ${RELAYS.length} relays`);
+    }
+
+    document.getElementById("btn-load-demo").addEventListener("click", () => {
+      const val = document.getElementById("demo-select").value;
+      if (!val) return;
+      const setNum = parseInt(val, 10);
+      loadDemoSet(setNum);
+      const ds = state.demoSets.find((d) => d.set === setNum);
+      if (ds) publishDemoEvents(ds);
+    });
+
+    loadDemoSets();
+
+    // --- Constants and store/interpreter initialization ---
+    const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.nostr.band"];
+    const DISPUTE_PERIOD_MS = 42_000;
+
+    state.store = new IdentityStore(DISPUTE_PERIOD_MS);
+    state.interpreter = new EventInterpreter(state.store);
+    state.pool = new SimplePool();
+    state.relays = RELAYS;
+
+    // --- Relay status indicators ---
+    function updateRelayStatus() {
+      const container = document.getElementById("relay-status");
+      container.textContent = "";
+      for (const r of RELAYS) {
+        const dot = document.createElement("span");
+        dot.className = "relay-dot connected";
+        dot.title = r;
+        container.appendChild(dot);
+        const label = document.createElement("span");
+        label.style.cssText = "font-size:11px;margin-right:8px";
+        label.textContent = new URL(r).hostname.split(".")[0];
+        container.appendChild(label);
+      }
+    }
+    updateRelayStatus();
+
+    // --- Event deduplication and processing ---
+    const seenIds = new Set();
+    const MAX_SEEN = 10_000;
+    const otsProofCache = new Map();
+    let otsResolveTimeout = null;
+
+    function processEvent(event) {
+      if (seenIds.has(event.id)) return;
+      seenIds.add(event.id);
+      if (seenIds.size > MAX_SEEN) {
+        const first = seenIds.values().next().value;
+        if (first) seenIds.delete(first);
+      }
+
+      const log = state.interpreter.handleEvent(event);
+      if (log) {
+        addFeedEntry(event.kind, log, event);
+      }
+
+      if (event.kind === 1040 && event.content) {
+        otsProofCache.set(event.id, event.content);
+      }
+
+      updateIdentityCards();
+      updateInspector();
+      updateDisputeBar();
+
+      for (const id of state.store.getAllIdentities()) {
+        if (id.migrationStatus === "competing") {
+          if (otsResolveTimeout) clearTimeout(otsResolveTimeout);
+          otsResolveTimeout = setTimeout(() => resolveViaOTS(id.pubkey), 500);
+        }
+      }
+    }
+
+    async function resolveViaOTS(identityPubkey) {
+      const identity = state.store.getIdentity(identityPubkey);
+      if (!identity || identity.migrationStatus !== "competing") return;
+
+      const results = [];
+      for (const mig of identity.migrations) {
+        const proof = otsProofCache.get(mig.otsEventId);
+        if (!proof) continue;
+
+        try {
+          const resp = await fetch("/api/ots-verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              proofBase64: proof,
+              digestHex: mig.whitelistEventId,
+            }),
+          });
+          const result = await resp.json();
+          if (result.verified) {
+            results.push({ mig, timestamp: result.timestamp ?? 0 });
+          }
+        } catch (e) {
+          console.error("OTS verify failed:", e);
+        }
+      }
+
+      if (results.length > 0) {
+        results.sort((a, b) => a.timestamp - b.timestamp);
+        const winner = results[0];
+        state.store.resolveCompeting(identityPubkey, winner.mig.whitelistEventId);
+        addFeedEntry("system", `OTS resolved: ${npubEncode(winner.mig.newPubkey).slice(0, 12)}... wins (timestamp: ${winner.timestamp})`);
+        updateIdentityCards();
+        updateInspector();
+        updateDisputeBar();
+      }
+    }
+
+    // --- Subscription management ---
+    function subscribe(pubkeys = []) {
+      const filters = [];
+      if (pubkeys.length > 0) {
+        filters.push({
+          kinds: [0, 1],
+          authors: pubkeys,
+          since: Math.floor(Date.now() / 1000) - 3600,
+        });
+      }
+      filters.push({ kinds: [1776, 1040, 1777] });
+
+      return state.pool.subscribeMany(RELAYS, filters, {
+        onevent: processEvent,
+        oneose: () => addFeedEntry("system", "EOSE — caught up with relay history"),
+      });
+    }
+
+    let currentSub = subscribe();
+
+    // --- Tick loop for dispute period expiry ---
+    setInterval(() => {
+      const accepted = state.store.tick();
+      for (const pubkey of accepted) {
+        const name = state.store.getIdentity(pubkey)?.name ?? npubEncode(pubkey).slice(0, 12);
+        addFeedEntry("system", `ACCEPTED — ${name} migration finalized`);
+      }
+      if (accepted.length > 0) {
+        updateIdentityCards();
+        updateInspector();
+        updateDisputeBar();
+      }
+    }, 1000);
+
+    // --- Hex-to-bytes helper ---
+    function hexToBytes(hex) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < hex.length; i += 2) {
+        bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+      }
+      return bytes;
+    }
+
+    // --- Quick Post handler ---
+    document.getElementById("btn-post").addEventListener("click", async () => {
+      const name = document.getElementById("post-as").value;
+      const text = document.getElementById("post-text").value.trim();
+      if (!name || !text) return;
+
+      const key = state.loadedKeys[name];
+      if (!key) return;
+
+      const skBytes = hexToBytes(key.sk);
+      const event = finalizeEvent({
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: text,
+      }, skBytes);
+
+      const results = await Promise.allSettled(state.pool.publish(RELAYS, event));
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      addFeedEntry("system", `Published kind:1 as ${name} → ${ok}/${RELAYS.length} relays`);
+
+      processEvent(event);
+      document.getElementById("post-text").value = "";
+    });
+
+    document.getElementById("post-text").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btn-post").click();
+    });
+
+    // --- Demo event publishing ---
+    function publishDemoEvents(ds) {
+      // Publish profiles so names show up
+      const profiles = [
+        { name: "Chuck", sk: ds.keys.identity.sk },
+        { name: "Not-Chuck", sk: ds.keys.recovery.sk },
+        { name: "Evil-Chuck", sk: ds.keys.evil.sk },
+      ];
+
+      for (const p of profiles) {
+        const skBytes = hexToBytes(p.sk);
+        const profileEvent = finalizeEvent({
+          kind: 0,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [],
+          content: JSON.stringify({ name: p.name }),
+        }, skBytes);
+        processEvent(profileEvent);
+        Promise.allSettled(state.pool.publish(RELAYS, profileEvent));
+      }
+
+      // Publish NIP-41 events (whitelists + OTS)
+      const events = [
+        ds.legitimateWhitelist.event,
+        ds.legitimateWhitelist.otsEvent,
+        ds.attackerWhitelist.event,
+        ds.attackerWhitelist.otsEvent,
+      ];
+
+      for (const event of events) {
+        processEvent(event);
+        Promise.allSettled(state.pool.publish(RELAYS, event));
+      }
+
+      addFeedEntry("system", `Published ${profiles.length + events.length} events from set ${ds.set}`);
+      addMigrationButtons(ds);
+    }
+
+    // --- Migration trigger buttons ---
+    function addMigrationButtons(ds) {
+      const sidebar = document.getElementById("identity-list");
+
+      const container = document.createElement("div");
+      container.style.cssText = "padding:4px;font-size:12px;";
+      container.className = "demo-actions";
+
+      const header = document.createElement("div");
+      header.style.cssText = "color:#666;margin:4px 0";
+      header.textContent = "DEMO ACTIONS";
+      container.appendChild(header);
+
+      // Evil migration button
+      const evilBtn = document.createElement("button");
+      evilBtn.textContent = "Evil-Chuck migrates";
+      evilBtn.style.cssText = "font-family:monospace;font-size:11px;background:#b71c1c;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
+      evilBtn.addEventListener("click", () => {
+        const skBytes = hexToBytes(ds.keys.evil.sk);
+        const migration = createMigrationEvent(
+          skBytes,
+          ds.keys.identity.pubkey,
+          ds.attackerWhitelist.event.id,
+          ds.attackerWhitelist.otsEvent.id,
+        );
+        processEvent(migration);
+        Promise.allSettled(state.pool.publish(RELAYS, migration));
+        addFeedEntry("system", "Evil-Chuck published migration claim!");
+      });
+      container.appendChild(evilBtn);
+
+      // Legitimate migration button
+      const legitBtn = document.createElement("button");
+      legitBtn.textContent = "Not-Chuck migrates";
+      legitBtn.style.cssText = "font-family:monospace;font-size:11px;background:#1b5e20;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
+      legitBtn.addEventListener("click", () => {
+        const skBytes = hexToBytes(ds.keys.recovery.sk);
+        const migration = createMigrationEvent(
+          skBytes,
+          ds.keys.identity.pubkey,
+          ds.legitimateWhitelist.event.id,
+          ds.legitimateWhitelist.otsEvent.id,
+        );
+        processEvent(migration);
+        Promise.allSettled(state.pool.publish(RELAYS, migration));
+        addFeedEntry("system", "Not-Chuck published migration claim!");
+      });
+      container.appendChild(legitBtn);
+
+      sidebar.appendChild(container);
+    }
+
+    // --- UI update functions ---
+    function updateIdentityCards() {
+      const sidebar = document.getElementById("identity-list");
+      // Preserve demo action buttons (if any) before clearing
+      const demoActions = sidebar.querySelector(".demo-actions");
+      sidebar.textContent = "";
+      if (demoActions) sidebar.appendChild(demoActions);
+
+      const identities = state.store.getAllIdentities();
+
+      for (const id of identities) {
+        const card = document.createElement("div");
+        card.className = `identity-card${state.selectedPubkey === id.pubkey ? " selected" : ""}`;
+
+        const nameDiv = document.createElement("div");
+        nameDiv.className = "name";
+        nameDiv.textContent = id.name ?? "unknown";
+        card.appendChild(nameDiv);
+
+        const npubDiv = document.createElement("div");
+        npubDiv.className = "npub";
+        npubDiv.textContent = `${npubEncode(id.pubkey).slice(0, 16)}...`;
+        card.appendChild(npubDiv);
+
+        const badge = document.createElement("span");
+        badge.className = `badge badge-${id.migrationStatus}`;
+        badge.textContent = id.migrationStatus;
+        card.appendChild(badge);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.style.cssText = "font-size:10px;color:#666;margin-top:4px";
+        meta.textContent = `Whitelists: ${id.whitelists.length} | Migrations: ${id.migrations.length}`;
+        card.appendChild(meta);
+
+        const resolved = state.store.resolveIdentity(id.pubkey);
+        if (resolved !== id.pubkey) {
+          const chain = document.createElement("div");
+          chain.className = "meta";
+          chain.style.cssText = "font-size:10px;color:#7c4dff;margin-top:2px";
+          chain.textContent = `→ ${npubEncode(resolved).slice(0, 16)}...`;
+          card.appendChild(chain);
+        }
+
+        card.addEventListener("click", () => {
+          state.selectedPubkey = id.pubkey;
+          updateIdentityCards();
+          updateInspector();
+        });
+
+        sidebar.appendChild(card);
+      }
+    }
+    function updateInspector() {
+      const inspector = document.getElementById("inspector-content");
+      inspector.textContent = "";
+
+      if (!state.selectedPubkey) {
+        const placeholder = document.createElement("div");
+        placeholder.className = "placeholder";
+        placeholder.textContent = "Select an identity to inspect";
+        inspector.appendChild(placeholder);
+        return;
+      }
+
+      const identity = state.store.getIdentity(state.selectedPubkey);
+      if (!identity) {
+        inspector.textContent = "Identity not found";
+        return;
+      }
+
+      const pre = document.createElement("pre");
+      pre.style.cssText = "font-size:11px;color:#aaa;white-space:pre-wrap;word-break:break-all";
+      let text = JSON.stringify(identity, null, 2);
+
+      const resolved = state.store.resolveIdentity(identity.pubkey);
+      if (resolved !== identity.pubkey) {
+        text += `\n\n// resolveIdentity() chain:\n// ${npubEncode(identity.pubkey).slice(0, 16)}... → ${npubEncode(resolved).slice(0, 16)}...`;
+      }
+
+      pre.textContent = text;
+      inspector.appendChild(pre);
+    }
+    function updateDisputeBar() {
+      const bar = document.getElementById("dispute-bar");
+      const textEl = document.getElementById("dispute-text");
+      const fillEl = document.getElementById("dispute-fill");
+      const claimsEl = document.getElementById("dispute-claims");
+
+      const identities = state.store.getAllIdentities();
+      const active = identities.filter((id) =>
+        id.migrationStatus === "pending" || id.migrationStatus === "competing"
+      );
+
+      if (active.length === 0) {
+        bar.classList.remove("visible");
+        return;
+      }
+
+      bar.classList.add("visible");
+
+      const id = active[0];
+      const migration = id.migrations[0];
+      if (!migration) return;
+
+      const elapsed = Date.now() - migration.firstSeenAt;
+      const remaining = Math.max(0, DISPUTE_PERIOD_MS - elapsed);
+      const pct = Math.min(100, (elapsed / DISPUTE_PERIOD_MS) * 100);
+
+      textEl.textContent = `Dispute: ${id.name ?? npubEncode(id.pubkey).slice(0, 12)} — ${id.migrationStatus.toUpperCase()} — ${Math.ceil(remaining / 1000)}s remaining`;
+      fillEl.style.width = `${pct}%`;
+
+      // List competing claims using safe DOM
+      claimsEl.textContent = "";
+      if (id.migrationStatus === "competing" && id.migrations.length > 1) {
+        for (let i = 0; i < id.migrations.length; i++) {
+          const m = id.migrations[i];
+          const div = document.createElement("div");
+          div.style.cssText = "font-size:11px;color:#888";
+          div.textContent = `${i + 1}. ${npubEncode(m.newPubkey).slice(0, 16)}... (whitelist: ${m.whitelistEventId.slice(0, 8)}...)`;
+          claimsEl.appendChild(div);
+        }
+      }
+    }
+
+    // Update dispute bar every second (separate from tick)
+    setInterval(updateDisputeBar, 1000);
+  </script>
+</body>
+</html>

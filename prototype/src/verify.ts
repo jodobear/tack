@@ -1,6 +1,7 @@
 // src/verify.ts
-import { verifyEvent } from "nostr-tools/pure";
+
 import type { VerifiedEvent } from "nostr-tools/pure";
+import { verifyEvent } from "nostr-tools/pure";
 import { hexToBytes } from "nostr-tools/utils";
 import type { OTSProvider } from "./ots";
 
@@ -22,23 +23,17 @@ export async function verifyMigration(
   migration: VerifiedEvent,
   whitelist: VerifiedEvent,
   otsAttestation: VerifiedEvent,
-  otsProvider: OTSProvider
+  otsProvider: OTSProvider,
 ): Promise<VerificationResult> {
   // 1. Check event kinds
-  if (migration.kind !== 1777)
-    return { valid: false, reason: "migration event is not kind:1777" };
-  if (whitelist.kind !== 1776)
-    return { valid: false, reason: "whitelist event is not kind:1776" };
-  if (otsAttestation.kind !== 1040)
-    return { valid: false, reason: "OTS event is not kind:1040" };
+  if (migration.kind !== 1777) return { valid: false, reason: "migration event is not kind:1777" };
+  if (whitelist.kind !== 1776) return { valid: false, reason: "whitelist event is not kind:1776" };
+  if (otsAttestation.kind !== 1040) return { valid: false, reason: "OTS event is not kind:1040" };
 
   // 2. Verify signatures
-  if (!verifyEvent(migration))
-    return { valid: false, reason: "migration event signature invalid" };
-  if (!verifyEvent(whitelist))
-    return { valid: false, reason: "whitelist event signature invalid" };
-  if (!verifyEvent(otsAttestation))
-    return { valid: false, reason: "OTS event signature invalid" };
+  if (!verifyEvent(migration)) return { valid: false, reason: "migration event signature invalid" };
+  if (!verifyEvent(whitelist)) return { valid: false, reason: "whitelist event signature invalid" };
+  if (!verifyEvent(otsAttestation)) return { valid: false, reason: "OTS event signature invalid" };
 
   // 3. Check kind:1777's pubkey matches kind:1776's p tag
   const whitelistedPubkey = whitelist.tags.find((t) => t[0] === "p")?.[1];
@@ -67,8 +62,7 @@ export async function verifyMigration(
   // 6. Verify OTS proof against whitelist event ID (content is base64-encoded)
   const proof = new Uint8Array(Buffer.from(otsAttestation.content, "base64"));
   const digest = hexToBytes(whitelist.id);
-  if (!(await otsProvider.verify(proof, digest)))
-    return { valid: false, reason: "OTS proof verification failed" };
+  if (!(await otsProvider.verify(proof, digest))) return { valid: false, reason: "OTS proof verification failed" };
 
   return { valid: true };
 }
@@ -87,7 +81,7 @@ export async function resolveCompetingMigrations(
   bundles: MigrationBundle[],
   otsProvider: OTSProvider & {
     extractTimestamp(proof: Uint8Array): Promise<number | null>;
-  }
+  },
 ): Promise<MigrationBundle | null> {
   if (bundles.length === 0) return null;
 
@@ -95,12 +89,7 @@ export async function resolveCompetingMigrations(
   let earliestTimestamp = Infinity;
 
   for (const bundle of bundles) {
-    const result = await verifyMigration(
-      bundle.migration,
-      bundle.whitelist,
-      bundle.ots,
-      otsProvider
-    );
+    const result = await verifyMigration(bundle.migration, bundle.whitelist, bundle.ots, otsProvider);
     if (!result.valid) continue;
 
     const proof = new Uint8Array(Buffer.from(bundle.ots.content, "base64"));

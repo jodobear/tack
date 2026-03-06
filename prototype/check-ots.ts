@@ -1,5 +1,14 @@
-import { read, write, upgrade, canUpgrade, canVerify, info, verify as otsVerify, verifiers } from "@lacrypta/typescript-opentimestamps";
-import { readFileSync, writeFileSync } from "fs";
+import { readFileSync } from "node:fs";
+import {
+  canUpgrade,
+  canVerify,
+  info,
+  verify as otsVerify,
+  read,
+  upgrade,
+  verifiers,
+  write,
+} from "@lacrypta/typescript-opentimestamps";
 
 const POLL_INTERVAL_SECONDS = 30;
 
@@ -28,7 +37,11 @@ async function main() {
     }
     proofBytes = new Uint8Array(readFileSync(filePath));
   } else {
-    const base64Proof = args.find((a) => a !== "--poll")!;
+    const base64Proof = args.find((a) => a !== "--poll") ?? "";
+    if (!base64Proof) {
+      console.error("Usage: check-ots <base64-proof | file.ots> [--poll]");
+      process.exit(1);
+    }
     proofBytes = new Uint8Array(Buffer.from(base64Proof, "base64"));
   }
 
@@ -40,7 +53,9 @@ async function main() {
   if (canVerify(timestamp)) {
     console.log("\nStatus: CONFIRMED");
     const { attestations, errors } = await otsVerify(timestamp, verifiers);
-    const times = Object.keys(attestations).map(Number).filter((n) => !isNaN(n));
+    const times = Object.keys(attestations)
+      .map(Number)
+      .filter((n) => !Number.isNaN(n));
     if (times.length > 0) {
       const earliest = Math.min(...times);
       console.log(`Bitcoin timestamp: ${new Date(earliest * 1000).toISOString()}`);
@@ -71,7 +86,9 @@ async function main() {
       console.log(info(upgraded));
 
       const { attestations } = await otsVerify(upgraded, verifiers);
-      const times = Object.keys(attestations).map(Number).filter((n) => !isNaN(n));
+      const times = Object.keys(attestations)
+        .map(Number)
+        .filter((n) => !Number.isNaN(n));
       if (times.length > 0) {
         const earliest = Math.min(...times);
         console.log(`\nBitcoin timestamp: ${new Date(earliest * 1000).toISOString()}`);

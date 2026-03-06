@@ -1,46 +1,67 @@
 # NIP-41 Key Migration Prototype
 
-Proof-of-concept implementation of [NIP-41 (#829)](https://github.com/nostr-protocol/nips/pull/829) — cryptographic key migration for Nostr using pre-rotation commitments and OpenTimestamps.
-
-## What It Demonstrates
-
-1. **Whitelist** (`kind:1776`): Identity key pre-commits to a recovery pubkey
-2. **Attest** (`kind:1040`): OpenTimestamps proof anchors the whitelist to a point in time (NIP-03)
-3. **Migrate** (`kind:1777`): Recovery key claims the identity, referencing the whitelist and OTS proof
-4. **Verify**: Clients validate the full chain — signatures, cross-references, and OTS proof
+Implementation of [NIP-41](../specs/nip-41-key-migration.md) — pre-rotation key migration for Nostr with OpenTimestamps.
 
 ## Quick Start
 
 ```bash
 bun install
-bun test        # run test suite (uses mock OTS, no network)
-bun run demo    # interactive demo on the live Nostr network
+bun test          # 43 tests covering all 14 scenarios
 ```
 
-## Demo
+## Components
 
-The demo runs an interactive NIP-41 key migration on the real Nostr network:
+### Library (`src/`)
 
-1. Generates an identity ("Chuck") and a recovery keypair
-2. Publishes a profile and a "GM" note — verifiable on njump.me
-3. Publishes a `kind:1776` whitelist event and timestamps it via real OTS calendar servers
-4. Publishes a `kind:1777` migration event from the recovery key
-5. Runs verification (OTS proof will be pending until Bitcoin block confirmation)
+- `events.ts` — `createWhitelistEvent` (kind:1776), `createMigrationEvent` (kind:1777)
+- `ots.ts` — `createOTSAttestation` (kind:1040), `MockOTSProvider`, `OTSProvider` interface
+- `ots-real.ts` — `RealOTSProvider` using OpenTimestamps calendar servers
+- `verify.ts` — `verifyMigration`, `resolveCompetingMigrations`
+- `client/state.ts` — `IdentityStore` state machine (profiles, whitelists, migrations, dispute periods)
+- `client/interpreter.ts` — `EventInterpreter` (parses Nostr events → IdentityStore calls)
 
-Keys are saved to `demo-keys.json` (gitignored).
+### CLI Client (`client.ts`)
 
-Relays: `relay.damus.io`, `nos.lol`, `relay.nostr.band`
+Live daemon that subscribes to relays and processes NIP-41 events:
 
-## Project Structure
+```bash
+bun run client                    # watch all events
+bun run client <hex-pubkey> ...   # watch specific identities
+```
 
-- `src/events.ts` — Event creation (kind:1776, kind:1777)
-- `src/ots.ts` — OTS provider interface, mock provider, and `createOTSAttestation`
-- `src/ots-real.ts` — Real OTS provider using calendar servers and Bitcoin attestation
-- `src/verify.ts` — Migration verification and competing migration resolution
-- `test/` — Test suite covering happy path, rejection cases, and competing migrations
-- `demo.ts` — Interactive demo on the live Nostr network
+Features: competing migration detection, OTS resolution, 42s dispute period, kind:1777 rebroadcast (Scenario 11), graceful shutdown with state dump.
 
-## Spec Reference
+### Demo (`demo.ts`)
 
-- NIP-41 spec: `../specs/nip-41-key-migration.md`
-- NIP-03 (OTS attestations): https://github.com/nostr-protocol/nips/blob/master/03.md
+10-step interactive demo with pre-confirmed Bitcoin-attested OTS proofs:
+
+```bash
+# Days before demo:
+bun run prepare-demo              # generate keys, submit to OTS
+bun run upgrade-demo -- --poll    # wait for Bitcoin confirmation
+
+# Demo day:
+bun run client                    # terminal 1: start client
+bun run demo                      # terminal 2: run demo
+```
+
+Demo flow: Chuck → Not-Chuck migration, attacker with compromised key, competing migration resolved by earliest OTS timestamp, 42s dispute period, post-migration identity continuity.
+
+## Scenario Coverage
+
+| # | Scenario | Test |
+|---|---|---|
+| 1 | Happy path whitelist | scenarios.test.ts |
+| 2 | Multiple whitelists | state.test.ts |
+| 3 | No whitelist exists | scenarios.test.ts |
+| 4 | Successor is stranger | scenarios.test.ts |
+| 5 | Happy path migration | scenarios.test.ts |
+| 6 | Successor as old identity | scenarios.test.ts |
+| 7 | Dispute period, no contest | scenarios.test.ts |
+| 8 | Attacker competing migration | scenarios.test.ts |
+| 9 | Race during dispute | demo step 8 |
+| 10 | Withholding attack defense | scenarios.test.ts |
+| 11 | Rebroadcast defense | client.ts |
+| 12 | Recovery key compromised | scenarios.test.ts |
+| 13 | OTS never confirms | scenarios.test.ts |
+| 14 | Chain migration | scenarios.test.ts |
