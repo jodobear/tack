@@ -713,6 +713,59 @@
       }
 
       addFeedEntry("system", `Published ${profiles.length + events.length} events from set ${ds.set}`);
+      addMigrationButtons(ds);
+    }
+
+    // --- Migration trigger buttons ---
+    function addMigrationButtons(ds) {
+      const sidebar = document.getElementById("identity-list");
+
+      const container = document.createElement("div");
+      container.style.cssText = "padding:4px;font-size:12px;";
+      container.className = "demo-actions";
+
+      const header = document.createElement("div");
+      header.style.cssText = "color:#666;margin:4px 0";
+      header.textContent = "DEMO ACTIONS";
+      container.appendChild(header);
+
+      // Evil migration button
+      const evilBtn = document.createElement("button");
+      evilBtn.textContent = "Evil-Chuck migrates";
+      evilBtn.style.cssText = "font-family:monospace;font-size:11px;background:#b71c1c;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
+      evilBtn.addEventListener("click", () => {
+        const skBytes = hexToBytes(ds.keys.evil.sk);
+        const migration = createMigrationEvent(
+          skBytes,
+          ds.keys.identity.pubkey,
+          ds.attackerWhitelist.event.id,
+          ds.attackerWhitelist.otsEvent.id,
+        );
+        processEvent(migration);
+        Promise.allSettled(state.pool.publish(RELAYS, migration));
+        addFeedEntry("system", "Evil-Chuck published migration claim!");
+      });
+      container.appendChild(evilBtn);
+
+      // Legitimate migration button
+      const legitBtn = document.createElement("button");
+      legitBtn.textContent = "Not-Chuck migrates";
+      legitBtn.style.cssText = "font-family:monospace;font-size:11px;background:#1b5e20;color:#fff;border:none;padding:4px 8px;cursor:pointer;margin:2px;border-radius:3px;display:block;width:100%";
+      legitBtn.addEventListener("click", () => {
+        const skBytes = hexToBytes(ds.keys.recovery.sk);
+        const migration = createMigrationEvent(
+          skBytes,
+          ds.keys.identity.pubkey,
+          ds.legitimateWhitelist.event.id,
+          ds.legitimateWhitelist.otsEvent.id,
+        );
+        processEvent(migration);
+        Promise.allSettled(state.pool.publish(RELAYS, migration));
+        addFeedEntry("system", "Not-Chuck published migration claim!");
+      });
+      container.appendChild(legitBtn);
+
+      sidebar.appendChild(container);
     }
 
     // --- Placeholder update functions (filled in Tasks 4-6) ---
