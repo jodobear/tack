@@ -3,6 +3,9 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { RealOTSProvider } from "./src/ots-real";
+
+const otsProvider = new RealOTSProvider();
 
 const PORT = 3041;
 const WEB_DIR = join(import.meta.dir, "web");
@@ -42,7 +45,7 @@ function getDemoSets(): object[] {
 
 const server = Bun.serve({
   port: PORT,
-  fetch(req) {
+  async fetch(req) {
     const url = new URL(req.url);
 
     // API: list demo sets
@@ -50,9 +53,19 @@ const server = Bun.serve({
       return Response.json(getDemoSets());
     }
 
-    // API: OTS verify (placeholder — implemented in Task 9)
+    // API: OTS verify
     if (url.pathname === "/api/ots-verify" && req.method === "POST") {
-      return Response.json({ error: "not implemented yet" }, { status: 501 });
+      try {
+        const body: any = await req.json();
+        const { proofBase64, digestHex } = body;
+        const proof = new Uint8Array(Buffer.from(proofBase64, "base64"));
+        const digest = new Uint8Array(Buffer.from(digestHex, "hex"));
+
+        const verified = await otsProvider.verify(proof, digest);
+        return Response.json({ verified });
+      } catch (e: any) {
+        return Response.json({ error: e.message }, { status: 400 });
+      }
     }
 
     // Static files
