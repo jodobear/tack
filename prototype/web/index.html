@@ -716,7 +716,50 @@
       pre.textContent = text;
       inspector.appendChild(pre);
     }
-    function updateDisputeBar() {}
+    function updateDisputeBar() {
+      const bar = document.getElementById("dispute-bar");
+      const textEl = document.getElementById("dispute-text");
+      const fillEl = document.getElementById("dispute-fill");
+      const claimsEl = document.getElementById("dispute-claims");
+
+      const identities = state.store.getAllIdentities();
+      const active = identities.filter((id) =>
+        id.migrationStatus === "pending" || id.migrationStatus === "competing"
+      );
+
+      if (active.length === 0) {
+        bar.classList.remove("visible");
+        return;
+      }
+
+      bar.classList.add("visible");
+
+      const id = active[0];
+      const migration = id.migrations[0];
+      if (!migration) return;
+
+      const elapsed = Date.now() - migration.firstSeenAt;
+      const remaining = Math.max(0, DISPUTE_PERIOD_MS - elapsed);
+      const pct = Math.min(100, (elapsed / DISPUTE_PERIOD_MS) * 100);
+
+      textEl.textContent = `Dispute: ${id.name ?? npubEncode(id.pubkey).slice(0, 12)} — ${id.migrationStatus.toUpperCase()} — ${Math.ceil(remaining / 1000)}s remaining`;
+      fillEl.style.width = `${pct}%`;
+
+      // List competing claims using safe DOM
+      claimsEl.textContent = "";
+      if (id.migrationStatus === "competing" && id.migrations.length > 1) {
+        for (let i = 0; i < id.migrations.length; i++) {
+          const m = id.migrations[i];
+          const div = document.createElement("div");
+          div.style.cssText = "font-size:11px;color:#888";
+          div.textContent = `${i + 1}. ${npubEncode(m.newPubkey).slice(0, 16)}... (whitelist: ${m.whitelistEventId.slice(0, 8)}...)`;
+          claimsEl.appendChild(div);
+        }
+      }
+    }
+
+    // Update dispute bar every second (separate from tick)
+    setInterval(updateDisputeBar, 1000);
   </script>
 </body>
 </html>
