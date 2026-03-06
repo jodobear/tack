@@ -444,6 +444,109 @@
       loadedKeys: {},
       selectedPubkey: null,
     };
+
+    function addFeedEntry(kind, text, event = null) {
+      const feed = document.getElementById("event-list");
+      // Clear placeholder on first entry
+      const placeholder = feed.querySelector(".placeholder");
+      if (placeholder) placeholder.remove();
+
+      const div = document.createElement("div");
+      div.className = `event-row kind-${kind}`;
+
+      const kindSpan = document.createElement("span");
+      kindSpan.className = "event-kind";
+      kindSpan.textContent = String(kind);
+      div.appendChild(kindSpan);
+
+      const textNode = document.createTextNode(` ${text}`);
+      div.appendChild(textNode);
+
+      const tsSpan = document.createElement("span");
+      tsSpan.className = "event-time";
+      tsSpan.textContent = new Date().toLocaleTimeString();
+      div.appendChild(tsSpan);
+
+      // Click to expand event JSON
+      if (event) {
+        div.style.cursor = "pointer";
+        div.addEventListener("click", () => {
+          const existing = div.nextElementSibling;
+          if (existing?.classList.contains("feed-expanded")) {
+            existing.remove();
+          } else {
+            const pre = document.createElement("div");
+            pre.className = "feed-expanded";
+            pre.style.cssText =
+              "background:#111;padding:8px;margin:2px 0;font-size:11px;border-radius:3px;white-space:pre-wrap;word-break:break-all;color:#888;max-height:200px;overflow-y:auto";
+            pre.textContent = JSON.stringify(event, null, 2);
+            div.after(pre);
+          }
+        });
+      }
+
+      feed.appendChild(div);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    const state = window.__inspector;
+
+    async function loadDemoSets() {
+      const resp = await fetch("/api/demo-sets");
+      state.demoSets = await resp.json();
+      const sel = document.getElementById("demo-select");
+      // Clear existing options except first
+      while (sel.options.length > 1) sel.remove(1);
+      for (const ds of state.demoSets) {
+        const opt = document.createElement("option");
+        opt.value = String(ds.set);
+        opt.textContent = `Set ${ds.set} (${ds.otsStatus})`;
+        sel.appendChild(opt);
+      }
+    }
+
+    function loadDemoSet(setNumber) {
+      const ds = state.demoSets.find((d) => d.set === setNumber);
+      if (!ds) return;
+
+      state.loadedKeys = {};
+      const names = {
+        identity: "Chuck",
+        recovery: "Not-Chuck",
+        evil: "Evil-Chuck",
+      };
+      for (const [role, name] of Object.entries(names)) {
+        const k = ds.keys[role];
+        state.loadedKeys[name] = {
+          sk: k.sk,
+          pubkey: k.pubkey,
+          npub: k.npub,
+          role,
+        };
+      }
+
+      // Update "Post as" dropdown
+      const postAs = document.getElementById("post-as");
+      while (postAs.options.length > 1) postAs.remove(1);
+      for (const [name, k] of Object.entries(state.loadedKeys)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = `${name} (${k.npub.slice(0, 12)}...)`;
+        postAs.appendChild(opt);
+      }
+
+      addFeedEntry(
+        "system",
+        `Loaded demo set ${setNumber} — ${ds.otsStatus}`,
+      );
+    }
+
+    document.getElementById("btn-load-demo").addEventListener("click", () => {
+      const val = document.getElementById("demo-select").value;
+      if (val) loadDemoSet(parseInt(val, 10));
+    });
+
+    loadDemoSets();
   </script>
 </body>
 </html>
