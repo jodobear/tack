@@ -549,7 +549,11 @@
 
     document.getElementById("btn-load-demo").addEventListener("click", () => {
       const val = document.getElementById("demo-select").value;
-      if (val) loadDemoSet(parseInt(val, 10));
+      if (!val) return;
+      const setNum = parseInt(val, 10);
+      loadDemoSet(setNum);
+      const ds = state.demoSets.find((d) => d.set === setNum);
+      if (ds) publishDemoEvents(ds);
     });
 
     loadDemoSets();
@@ -635,6 +639,81 @@
         updateDisputeBar();
       }
     }, 1000);
+
+    // --- Hex-to-bytes helper ---
+    function hexToBytes(hex) {
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < hex.length; i += 2) {
+        bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+      }
+      return bytes;
+    }
+
+    // --- Quick Post handler ---
+    document.getElementById("btn-post").addEventListener("click", async () => {
+      const name = document.getElementById("post-as").value;
+      const text = document.getElementById("post-text").value.trim();
+      if (!name || !text) return;
+
+      const key = state.loadedKeys[name];
+      if (!key) return;
+
+      const skBytes = hexToBytes(key.sk);
+      const event = finalizeEvent({
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: text,
+      }, skBytes);
+
+      const results = await Promise.allSettled(state.pool.publish(RELAYS, event));
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      addFeedEntry("system", `Published kind:1 as ${name} → ${ok}/${RELAYS.length} relays`);
+
+      processEvent(event);
+      document.getElementById("post-text").value = "";
+    });
+
+    document.getElementById("post-text").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btn-post").click();
+    });
+
+    // --- Demo event publishing ---
+    function publishDemoEvents(ds) {
+      // Publish profiles so names show up
+      const profiles = [
+        { name: "Chuck", sk: ds.keys.identity.sk },
+        { name: "Not-Chuck", sk: ds.keys.recovery.sk },
+        { name: "Evil-Chuck", sk: ds.keys.evil.sk },
+      ];
+
+      for (const p of profiles) {
+        const skBytes = hexToBytes(p.sk);
+        const profileEvent = finalizeEvent({
+          kind: 0,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [],
+          content: JSON.stringify({ name: p.name }),
+        }, skBytes);
+        processEvent(profileEvent);
+        Promise.allSettled(state.pool.publish(RELAYS, profileEvent));
+      }
+
+      // Publish NIP-41 events (whitelists + OTS)
+      const events = [
+        ds.legitimateWhitelist.event,
+        ds.legitimateWhitelist.otsEvent,
+        ds.attackerWhitelist.event,
+        ds.attackerWhitelist.otsEvent,
+      ];
+
+      for (const event of events) {
+        processEvent(event);
+        Promise.allSettled(state.pool.publish(RELAYS, event));
+      }
+
+      addFeedEntry("system", `Published ${profiles.length + events.length} events from set ${ds.set}`);
+    }
 
     // --- Placeholder update functions (filled in Tasks 4-6) ---
     function updateIdentityCards() {
