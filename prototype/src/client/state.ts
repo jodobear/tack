@@ -45,6 +45,7 @@ export class IdentityStore {
         migrationStatus: "none",
       });
     }
+    // biome-ignore lint/style/noNonNullAssertion: just set above
     return this.identities.get(pubkey)!;
   }
 
@@ -52,12 +53,7 @@ export class IdentityStore {
     this.ensureIdentity(pubkey).name = name;
   }
 
-  handleWhitelist(
-    identityPubkey: string,
-    recoveryPubkey: string,
-    whitelistEventId: string,
-    otsEventId: string
-  ): void {
+  handleWhitelist(identityPubkey: string, recoveryPubkey: string, whitelistEventId: string, otsEventId: string): void {
     const identity = this.ensureIdentity(identityPubkey);
     if (identity.whitelists.some((w) => w.whitelistEventId === whitelistEventId)) return;
     identity.whitelists.push({
@@ -73,20 +69,18 @@ export class IdentityStore {
     oldPubkey: string,
     whitelistEventId: string,
     otsEventId: string,
-    migrationEventId: string
+    migrationEventId: string,
   ): void {
     const identity = this.ensureIdentity(oldPubkey);
     // Must have a matching whitelist
     const hasWhitelist = identity.whitelists.some(
-      (w) => w.recoveryPubkey === newPubkey && w.whitelistEventId === whitelistEventId
+      (w) => w.recoveryPubkey === newPubkey && w.whitelistEventId === whitelistEventId,
     );
     if (!hasWhitelist) return;
     // D8: Deduplicate by claim (newPubkey + whitelistEventId), not event ID.
     // A paranoid user may publish multiple kind:1777 referencing the same kind:1776 — that's
     // the same migration claim. What matters is the kind:1776 (with its kind:1040).
-    if (identity.migrations.some(
-      (m) => m.newPubkey === newPubkey && m.whitelistEventId === whitelistEventId
-    )) return;
+    if (identity.migrations.some((m) => m.newPubkey === newPubkey && m.whitelistEventId === whitelistEventId)) return;
 
     identity.migrations.push({
       newPubkey,
@@ -107,9 +101,7 @@ export class IdentityStore {
   resolveCompeting(identityPubkey: string, winningWhitelistEventId: string): void {
     const identity = this.identities.get(identityPubkey);
     if (!identity) return;
-    identity.migrations = identity.migrations.filter(
-      (m) => m.whitelistEventId === winningWhitelistEventId
-    );
+    identity.migrations = identity.migrations.filter((m) => m.whitelistEventId === winningWhitelistEventId);
     identity.migrationStatus = identity.migrations.length > 0 ? "pending" : "none";
   }
 
@@ -137,6 +129,7 @@ export class IdentityStore {
     while (this.migrationLinks.has(current)) {
       if (visited.has(current)) break; // cycle protection
       visited.add(current);
+      // biome-ignore lint/style/noNonNullAssertion: guarded by .has() check
       current = this.migrationLinks.get(current)!;
     }
     return current;

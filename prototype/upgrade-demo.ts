@@ -6,18 +6,18 @@
 //   bun run upgrade-demo              # check once
 //   bun run upgrade-demo -- --poll    # poll until all confirmed
 
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import {
-  read,
-  write,
-  upgrade,
-  canVerify,
   canUpgrade,
+  canVerify,
   info,
   verify as otsVerify,
+  read,
+  upgrade,
   verifiers,
+  write,
 } from "@lacrypta/typescript-opentimestamps";
 import { finalizeEvent } from "nostr-tools/pure";
-import { readFileSync, writeFileSync, readdirSync } from "fs";
 
 const POLL_INTERVAL_SECONDS = 60;
 
@@ -34,18 +34,15 @@ function findDemoFiles(): string[] {
   return readdirSync(".")
     .filter((f) => f.match(/^demo-prepared-\d+\.json$/))
     .sort((a, b) => {
-      const na = parseInt(a.match(/\d+/)![0]);
-      const nb = parseInt(b.match(/\d+/)![0]);
+      const na = parseInt(a.match(/\d+/)?.[0] ?? "0", 10);
+      const nb = parseInt(b.match(/\d+/)?.[0] ?? "0", 10);
       return na - nb;
     });
 }
 
-async function upgradeProof(
-  label: string,
-  wl: PreparedWhitelist
-): Promise<boolean> {
+async function upgradeProof(label: string, wl: PreparedWhitelist): Promise<boolean> {
   const proofBytes = new Uint8Array(Buffer.from(wl.otsProofBase64, "base64"));
-  let timestamp = read(proofBytes);
+  const timestamp = read(proofBytes);
 
   if (canVerify(timestamp)) {
     console.log(`   ${label}: Already CONFIRMED`);
@@ -59,24 +56,20 @@ async function upgradeProof(
 
   const { timestamp: upgraded, errors } = await upgrade(timestamp);
   if (errors.length > 0) {
-    console.log(
-      `   ${label}: Upgrade errors: ${errors.map((e) => e.message).join(", ")}`
-    );
+    console.log(`   ${label}: Upgrade errors: ${errors.map((e) => e.message).join(", ")}`);
   }
 
   if (canVerify(upgraded)) {
     const { attestations } = await otsVerify(upgraded, verifiers);
     const times = Object.keys(attestations)
       .map(Number)
-      .filter((n) => !isNaN(n));
+      .filter((n) => !Number.isNaN(n));
 
     if (times.length > 0) {
       const earliest = Math.min(...times);
       wl.bitcoinTimestamp = new Date(earliest * 1000).toISOString();
       console.log(`   ${label}: CONFIRMED at ${wl.bitcoinTimestamp}`);
-      console.log(
-        `   ${label}: Verifiers: ${Object.values(attestations).flat().join(", ")}`
-      );
+      console.log(`   ${label}: Verifiers: ${Object.values(attestations).flat().join(", ")}`);
     }
 
     const upgradedBytes = write(upgraded);
@@ -125,15 +118,18 @@ async function upgradeFile(file: string): Promise<boolean> {
     const identitySk = new Uint8Array(Buffer.from(prepared.keys.identity.sk, "hex"));
     const relayUrl = "wss://relay.damus.io";
     for (const wl of [prepared.legitimateWhitelist, prepared.attackerWhitelist]) {
-      wl.otsEvent = finalizeEvent({
-        kind: 1040,
-        content: wl.otsProofBase64,
-        created_at: Math.floor(Date.now() / 1000),
-        tags: [
-          ["e", wl.event.id, relayUrl],
-          ["k", "1776"],
-        ],
-      }, identitySk);
+      wl.otsEvent = finalizeEvent(
+        {
+          kind: 1040,
+          content: wl.otsProofBase64,
+          created_at: Math.floor(Date.now() / 1000),
+          tags: [
+            ["e", wl.event.id, relayUrl],
+            ["k", "1776"],
+          ],
+        },
+        identitySk,
+      );
     }
     prepared.otsStatus = "confirmed";
     writeFileSync(file, JSON.stringify(prepared, null, 2));

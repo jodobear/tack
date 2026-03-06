@@ -1,6 +1,6 @@
-import { describe, test, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { createWhitelistEvent, createMigrationEvent } from "../src/events";
+import { createMigrationEvent, createWhitelistEvent } from "../src/events";
 import { createOTSAttestation, MockOTSProvider } from "../src/ots";
 
 describe("Event tag compliance", () => {

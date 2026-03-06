@@ -1,14 +1,11 @@
-import { finalizeEvent } from "nostr-tools/pure";
 import type { VerifiedEvent } from "nostr-tools/pure";
+import { finalizeEvent } from "nostr-tools/pure";
 
 /**
  * Create a kind:1776 whitelist event.
  * Signs with the current identity key, whitelisting a recovery pubkey.
  */
-export function createWhitelistEvent(
-  currentSk: Uint8Array,
-  recoveryPubkey: string
-): VerifiedEvent {
+export function createWhitelistEvent(currentSk: Uint8Array, recoveryPubkey: string): VerifiedEvent {
   return finalizeEvent(
     {
       kind: 1776,
@@ -19,7 +16,7 @@ export function createWhitelistEvent(
         ["alt", "pubkey whitelisting event"],
       ],
     },
-    currentSk
+    currentSk,
   );
 }
 
@@ -32,7 +29,7 @@ export function createMigrationEvent(
   oldPubkey: string,
   whitelistEventId: string,
   otsEventId: string,
-  relays?: string[]
+  relays?: string[],
 ): VerifiedEvent {
   const tags: string[][] = [
     ["p", oldPubkey],
@@ -50,6 +47,6 @@ export function createMigrationEvent(
       created_at: Math.floor(Date.now() / 1000),
       tags,
     },
-    recoverySk
+    recoverySk,
   );
 }

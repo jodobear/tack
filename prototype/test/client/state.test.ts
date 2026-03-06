@@ -1,5 +1,5 @@
 // test/client/state.test.ts
-import { describe, test, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { IdentityStore } from "../../src/client/state";
 
 describe("IdentityStore", () => {
@@ -8,30 +8,30 @@ describe("IdentityStore", () => {
     store.handleProfile("pubkeyA", "Chuck");
     const identity = store.getIdentity("pubkeyA");
     expect(identity).not.toBeNull();
-    expect(identity!.name).toBe("Chuck");
-    expect(identity!.migrationStatus).toBe("none");
+    expect(identity?.name).toBe("Chuck");
+    expect(identity?.migrationStatus).toBe("none");
   });
 
   test("tracks a whitelist event", () => {
     const store = new IdentityStore();
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     const identity = store.getIdentity("pubkeyA");
-    expect(identity!.whitelists).toHaveLength(1);
-    expect(identity!.whitelists[0].recoveryPubkey).toBe("recoveryB");
+    expect(identity?.whitelists).toHaveLength(1);
+    expect(identity?.whitelists[0].recoveryPubkey).toBe("recoveryB");
   });
 
   test("tracks multiple whitelists for same identity (Scenario 2)", () => {
     const store = new IdentityStore();
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleWhitelist("pubkeyA", "recoveryC", "wlId2", "otsId2");
-    expect(store.getIdentity("pubkeyA")!.whitelists).toHaveLength(2);
+    expect(store.getIdentity("pubkeyA")?.whitelists).toHaveLength(2);
   });
 
   test("deduplicates whitelist by event ID", () => {
     const store = new IdentityStore();
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
-    expect(store.getIdentity("pubkeyA")!.whitelists).toHaveLength(1);
+    expect(store.getIdentity("pubkeyA")?.whitelists).toHaveLength(1);
   });
 
   test("tracks a migration with first-seen time", () => {
@@ -40,9 +40,9 @@ describe("IdentityStore", () => {
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
     const identity = store.getIdentity("pubkeyA");
-    expect(identity!.migrationStatus).toBe("pending");
-    expect(identity!.migrations).toHaveLength(1);
-    expect(identity!.migrations[0].firstSeenAt).toBeGreaterThanOrEqual(now);
+    expect(identity?.migrationStatus).toBe("pending");
+    expect(identity?.migrations).toHaveLength(1);
+    expect(identity?.migrations[0].firstSeenAt).toBeGreaterThanOrEqual(now);
   });
 
   test("ignores migration from non-whitelisted key (Scenario 3)", () => {
@@ -50,7 +50,7 @@ describe("IdentityStore", () => {
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     // attackerX is not whitelisted
     store.handleMigration("attackerX", "pubkeyA", "wlId1", "otsId1", "migId1");
-    expect(store.getIdentity("pubkeyA")!.migrationStatus).toBe("none");
+    expect(store.getIdentity("pubkeyA")?.migrationStatus).toBe("none");
   });
 
   test("tracks competing migrations (Scenario 8)", () => {
@@ -62,8 +62,8 @@ describe("IdentityStore", () => {
     store.handleMigration("evilX", "pubkeyA", "wlId2", "otsId2", "migId2");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
     const identity = store.getIdentity("pubkeyA");
-    expect(identity!.migrationStatus).toBe("competing");
-    expect(identity!.migrations).toHaveLength(2);
+    expect(identity?.migrationStatus).toBe("competing");
+    expect(identity?.migrations).toHaveLength(2);
   });
 
   test("resolves competing migrations by OTS timestamp (Scenario 8)", () => {
@@ -75,9 +75,9 @@ describe("IdentityStore", () => {
     // Resolve: recoveryB's whitelist has earlier OTS (timestamp 1000 vs 2000)
     store.resolveCompeting("pubkeyA", "wlId1");
     const identity = store.getIdentity("pubkeyA");
-    expect(identity!.migrationStatus).toBe("pending");
-    expect(identity!.migrations).toHaveLength(1);
-    expect(identity!.migrations[0].newPubkey).toBe("recoveryB");
+    expect(identity?.migrationStatus).toBe("pending");
+    expect(identity?.migrations).toHaveLength(1);
+    expect(identity?.migrations[0].newPubkey).toBe("recoveryB");
   });
 
   test("dispute period expires after configured duration (Scenario 7)", async () => {
@@ -88,7 +88,7 @@ describe("IdentityStore", () => {
     await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toHaveLength(1);
-    expect(store.getIdentity("pubkeyA")!.migrationStatus).toBe("accepted");
+    expect(store.getIdentity("pubkeyA")?.migrationStatus).toBe("accepted");
   });
 
   test("resolveIdentity links new key to old after acceptance (Scenario 5/6)", async () => {
@@ -128,8 +128,8 @@ describe("IdentityStore", () => {
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
     // Even if event's created_at was 30 days ago, firstSeenAt is NOW
-    const mig = store.getIdentity("pubkeyA")!.migrations[0];
-    expect(Date.now() - mig.firstSeenAt).toBeLessThan(1000);
+    const mig = store.getIdentity("pubkeyA")?.migrations[0];
+    expect(Date.now() - mig!.firstSeenAt).toBeLessThan(1000);
     // So tick() should NOT accept it yet
     const accepted = store.tick();
     expect(accepted).toHaveLength(0);

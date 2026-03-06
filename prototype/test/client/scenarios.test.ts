@@ -1,25 +1,39 @@
 // test/client/scenarios.test.ts
-import { describe, test, expect } from "bun:test";
-import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure";
-import { IdentityStore } from "../../src/client/state";
+import { describe, expect, test } from "bun:test";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { EventInterpreter } from "../../src/client/interpreter";
-import { createWhitelistEvent, createMigrationEvent } from "../../src/events";
+import { IdentityStore } from "../../src/client/state";
+import { createMigrationEvent, createWhitelistEvent } from "../../src/events";
 import { createOTSAttestation, MockOTSProvider } from "../../src/ots";
 
 /** Helper: publish profile */
 function publishProfile(interpreter: EventInterpreter, sk: Uint8Array, name: string) {
-  interpreter.handleEvent(finalizeEvent({
-    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: JSON.stringify({ name }),
-  }, sk));
+  interpreter.handleEvent(
+    finalizeEvent(
+      {
+        kind: 0,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: JSON.stringify({ name }),
+      },
+      sk,
+    ),
+  );
 }
 
 /** Helper: publish note */
 function publishNote(interpreter: EventInterpreter, sk: Uint8Array, content: string) {
-  return interpreter.handleEvent(finalizeEvent({
-    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content,
-  }, sk));
+  return interpreter.handleEvent(
+    finalizeEvent(
+      {
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content,
+      },
+      sk,
+    ),
+  );
 }
 
 describe("NIP-41 Scenarios", () => {
@@ -43,12 +57,12 @@ describe("NIP-41 Scenarios", () => {
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
     interpreter.handleEvent(migration);
 
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
 
     await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toContain(identityPubkey);
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("accepted");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("accepted");
     expect(store.resolveIdentity(recoveryPubkey)).toBe(identityPubkey);
   });
 
@@ -125,16 +139,16 @@ describe("NIP-41 Scenarios", () => {
 
     // Attacker migrates first
     interpreter.handleEvent(createMigrationEvent(evilSk, identityPubkey, wl2.id, ots2.id));
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
 
     // Legitimate owner responds
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, wl1.id, ots1.id));
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("competing");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("competing");
 
     // Resolve by OTS: wl1 has earlier timestamp
     store.resolveCompeting(identityPubkey, wl1.id);
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
-    expect(store.getIdentity(identityPubkey)!.migrations[0].newPubkey).toBe(recoveryPubkey);
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrations[0].newPubkey).toBe(recoveryPubkey);
 
     // After dispute
     await new Promise((r) => setTimeout(r, 150));
@@ -179,7 +193,7 @@ describe("NIP-41 Scenarios", () => {
     // Immediate tick should NOT accept — first-seen is now, not 21s ago
     const accepted = store.tick();
     expect(accepted).toHaveLength(0);
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
   });
 
   // Scenario 12: recovery key compromised — attacker with actual whitelisted key wins
@@ -203,7 +217,7 @@ describe("NIP-41 Scenarios", () => {
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     // Migration accepted — we can't distinguish attacker from real owner here
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("accepted");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("accepted");
   });
 
   // Scenario 13: OTS never confirms — whitelist rejected, no migration possible (D1)
@@ -249,8 +263,8 @@ describe("NIP-41 Scenarios", () => {
     const migration2 = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
     interpreter.handleEvent(migration2);
     // migration1.id !== migration2.id (different created_at) but same claim → deduplicated
-    expect(store.getIdentity(identityPubkey)!.migrations).toHaveLength(1);
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrations).toHaveLength(1);
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
   });
 
   // Scenario 14: chain migration A → B → C

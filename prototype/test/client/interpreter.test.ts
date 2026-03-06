@@ -1,9 +1,9 @@
 // test/client/interpreter.test.ts
-import { describe, test, expect } from "bun:test";
-import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure";
+import { describe, expect, test } from "bun:test";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { EventInterpreter } from "../../src/client/interpreter";
 import { IdentityStore } from "../../src/client/state";
-import { createWhitelistEvent, createMigrationEvent } from "../../src/events";
+import { createMigrationEvent, createWhitelistEvent } from "../../src/events";
 import { createOTSAttestation, MockOTSProvider } from "../../src/ots";
 
 describe("EventInterpreter", () => {
@@ -12,15 +12,18 @@ describe("EventInterpreter", () => {
     const interpreter = new EventInterpreter(store);
     const sk = generateSecretKey();
 
-    const event = finalizeEvent({
-      kind: 0,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [],
-      content: JSON.stringify({ name: "Chuck" }),
-    }, sk);
+    const event = finalizeEvent(
+      {
+        kind: 0,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: JSON.stringify({ name: "Chuck" }),
+      },
+      sk,
+    );
 
     const log = interpreter.handleEvent(event);
-    expect(store.getIdentity(getPublicKey(sk))!.name).toBe("Chuck");
+    expect(store.getIdentity(getPublicKey(sk))?.name).toBe("Chuck");
     expect(log).toContain("Chuck");
   });
 
@@ -29,12 +32,15 @@ describe("EventInterpreter", () => {
     const interpreter = new EventInterpreter(store);
     const sk = generateSecretKey();
 
-    const event = finalizeEvent({
-      kind: 1,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [],
-      content: "GM",
-    }, sk);
+    const event = finalizeEvent(
+      {
+        kind: 1,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [],
+        content: "GM",
+      },
+      sk,
+    );
 
     const log = interpreter.handleEvent(event);
     expect(log).toContain("GM");
@@ -58,7 +64,7 @@ describe("EventInterpreter", () => {
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
     const log = interpreter.handleEvent(migration);
 
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("pending");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
     expect(log).toContain("MIGRATION");
   });
 
@@ -78,7 +84,7 @@ describe("EventInterpreter", () => {
     interpreter.handleEvent(ots);
     interpreter.handleEvent(whitelist);
 
-    expect(store.getIdentity(identityPubkey)!.whitelists).toHaveLength(1);
+    expect(store.getIdentity(identityPubkey)?.whitelists).toHaveLength(1);
   });
 
   test("D6: migration without registered whitelist+OTS is dropped", async () => {
@@ -131,7 +137,7 @@ describe("EventInterpreter", () => {
     const mig2 = createMigrationEvent(recoverySk, identityPubkey, wl1.id, ots1.id);
     const log = interpreter.handleEvent(mig2);
 
-    expect(store.getIdentity(identityPubkey)!.migrationStatus).toBe("competing");
+    expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("competing");
     expect(log).toContain("COMPETING");
   });
 });

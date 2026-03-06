@@ -6,12 +6,12 @@
 //   bun run prepare-demo            # prepare 1 demo set
 //   bun run prepare-demo -- 5       # prepare 5 demo sets
 
-import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { existsSync, writeFileSync } from "node:fs";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { hexToBytes } from "nostr-tools/utils";
 import { createWhitelistEvent } from "./src/events";
 import { RealOTSProvider } from "./src/ots-real";
-import { hexToBytes } from "nostr-tools/utils";
-import { writeFileSync, existsSync } from "fs";
 
 function outputFile(n: number): string {
   return `demo-prepared-${n}.json`;

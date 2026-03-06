@@ -1,7 +1,7 @@
-import { describe, test, expect } from "bun:test";
-import { verifyEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { createOTSAttestation, MockOTSProvider } from "../src/ots";
+import { describe, expect, test } from "bun:test";
+import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { createWhitelistEvent } from "../src/events";
+import { createOTSAttestation, MockOTSProvider } from "../src/ots";
 
 describe("createOTSAttestation", () => {
   test("creates valid kind:1040 referencing the target event", async () => {

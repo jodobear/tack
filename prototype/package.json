@@ -4,6 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "lint": "bunx biome check .",
+    "lint:fix": "bunx biome check --write .",
     "test": "bun test",
     "demo": "bun run demo.ts",
     "check-ots": "bun run check-ots.ts",
@@ -12,6 +14,7 @@
     "client": "bun run client.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.4.6",
     "@types/bun": "latest"
   },
   "peerDependencies": {

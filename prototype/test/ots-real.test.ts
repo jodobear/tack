@@ -1,5 +1,5 @@
-import { describe, test, expect } from "bun:test";
-import { read, info } from "@lacrypta/typescript-opentimestamps";
+import { describe, expect, test } from "bun:test";
+import { info, read } from "@lacrypta/typescript-opentimestamps";
 import { RealOTSProvider } from "../src/ots-real";
 
 describe("RealOTSProvider", () => {

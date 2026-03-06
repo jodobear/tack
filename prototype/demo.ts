@@ -4,22 +4,16 @@
 //   bun run demo           # uses set 1 (demo-prepared-1.json)
 //   bun run demo -- 3      # uses set 3
 
-import { getPublicKey, finalizeEvent } from "nostr-tools/pure";
-import { npubEncode, neventEncode } from "nostr-tools/nip19";
-import { hexToBytes } from "nostr-tools/utils";
+import { existsSync, readFileSync } from "node:fs";
+import * as readline from "node:readline";
+import { info, read } from "@lacrypta/typescript-opentimestamps";
 import { SimplePool } from "nostr-tools/pool";
+import { finalizeEvent } from "nostr-tools/pure";
+import { hexToBytes } from "nostr-tools/utils";
 import { createMigrationEvent } from "./src/events";
 import { RealOTSProvider } from "./src/ots-real";
-import { verifyMigration } from "./src/verify";
-import { info, read } from "@lacrypta/typescript-opentimestamps";
-import * as readline from "readline";
-import { readFileSync, existsSync } from "fs";
 
-const RELAYS = [
-  "wss://relay.damus.io",
-  "wss://nos.lol",
-  "wss://relay.nostr.band",
-];
+const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.nostr.band"];
 
 const setNumber = parseInt(process.argv[2] || "1", 10);
 const PREPARED_FILE = `demo-prepared-${setNumber}.json`;
@@ -27,7 +21,10 @@ const PREPARED_FILE = `demo-prepared-${setNumber}.json`;
 function waitForEnter(message = "Press Enter to continue..."): Promise<void> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
-    rl.question(`\n   ${message}`, () => { rl.close(); resolve(); });
+    rl.question(`\n   ${message}`, () => {
+      rl.close();
+      resolve();
+    });
   });
 }
 
@@ -68,10 +65,10 @@ async function main() {
   const identityPubkey = prepared.keys.identity.pubkey;
   const identityNpub = prepared.keys.identity.npub;
   const recoverySk = new Uint8Array(Buffer.from(prepared.keys.recovery.sk, "hex"));
-  const recoveryPubkey = prepared.keys.recovery.pubkey;
+  const _recoveryPubkey = prepared.keys.recovery.pubkey;
   const recoveryNpub = prepared.keys.recovery.npub;
   const evilSk = new Uint8Array(Buffer.from(prepared.keys.evil.sk, "hex"));
-  const evilPubkey = prepared.keys.evil.pubkey;
+  const _evilPubkey = prepared.keys.evil.pubkey;
   const evilNpub = prepared.keys.evil.npub;
 
   console.log("1. Loaded pre-prepared keypairs:");
@@ -98,31 +95,52 @@ async function main() {
 
   // Step 3: Chuck publishes profile
   console.log("\n3. Publishing Chuck's profile (kind:0)...");
-  const profileEvent = finalizeEvent({
-    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: JSON.stringify({ name: "Chuck", about: "NIP-41 key migration demo identity" }),
-  }, identitySk);
+  const profileEvent = finalizeEvent(
+    {
+      kind: 0,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: JSON.stringify({ name: "Chuck", about: "NIP-41 key migration demo identity" }),
+    },
+    identitySk,
+  );
   await publishToRelays(pool, profileEvent, "kind:0 profile");
   console.log(`   Profile: ${njump(identityNpub)}`);
 
   // Step 4: Chuck posts GM
   console.log("\n4. Chuck posts GM (kind:1)...");
-  const noteEvent = finalizeEvent({
-    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: "GM",
-  }, identitySk);
+  const noteEvent = finalizeEvent(
+    {
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: "GM",
+    },
+    identitySk,
+  );
   await publishToRelays(pool, noteEvent, "kind:1 note");
 
   // Step 5: Not-Chuck is a stranger
   console.log("\n5. Not-Chuck publishes as a SEPARATE identity (Scenario 4)...");
-  const recoveryProfileEvent = finalizeEvent({
-    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: JSON.stringify({ name: "Not-Chuck", about: "Recovery key — not yet linked to Chuck" }),
-  }, recoverySk);
+  const recoveryProfileEvent = finalizeEvent(
+    {
+      kind: 0,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: JSON.stringify({ name: "Not-Chuck", about: "Recovery key — not yet linked to Chuck" }),
+    },
+    recoverySk,
+  );
   await publishToRelays(pool, recoveryProfileEvent, "kind:0 recovery profile");
-  const recoveryNoteEvent = finalizeEvent({
-    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: "GM! It's me Chuck",
-  }, recoverySk);
+  const recoveryNoteEvent = finalizeEvent(
+    {
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: "GM! It's me Chuck",
+    },
+    recoverySk,
+  );
   await publishToRelays(pool, recoveryNoteEvent, "kind:1 note from recovery key");
   console.log("   ^ This note appears under 'Not-Chuck' — a stranger. No migration yet.");
 
@@ -202,15 +220,25 @@ async function main() {
   // Step 10: Post-migration identity continuity
   console.log("\n10. IDENTITY CONTINUITY (Scenario 6)");
   console.log("    Not-Chuck is now Chuck. Publishing as the old identity...\n");
-  const newProfileEvent = finalizeEvent({
-    kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: JSON.stringify({ name: "Chuck", about: "Key rotated successfully via NIP-41" }),
-  }, recoverySk);
+  const newProfileEvent = finalizeEvent(
+    {
+      kind: 0,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: JSON.stringify({ name: "Chuck", about: "Key rotated successfully via NIP-41" }),
+    },
+    recoverySk,
+  );
   await publishToRelays(pool, newProfileEvent, "kind:0 profile (as Chuck, from new key)");
-  const postMigrationNote = finalizeEvent({
-    kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
-    content: "I'm back! Key rotated successfully. This note is from my new key but I'm still Chuck.",
-  }, recoverySk);
+  const postMigrationNote = finalizeEvent(
+    {
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000),
+      tags: [],
+      content: "I'm back! Key rotated successfully. This note is from my new key but I'm still Chuck.",
+    },
+    recoverySk,
+  );
   await publishToRelays(pool, postMigrationNote, "kind:1 note (as Chuck, from new key)");
   console.log("    ^ NIP-41 clients would show this under Chuck's identity.");
   console.log("    ^ Non-NIP-41 clients show it as Not-Chuck (a stranger).");

@@ -1,16 +1,13 @@
 // client.ts
-import { SimplePool } from "nostr-tools/pool";
+
 import type { Filter } from "nostr-tools/filter";
 import { npubEncode } from "nostr-tools/nip19";
-import { IdentityStore } from "./src/client/state";
+import { SimplePool } from "nostr-tools/pool";
 import { EventInterpreter } from "./src/client/interpreter";
+import { IdentityStore } from "./src/client/state";
 import { RealOTSProvider } from "./src/ots-real";
 
-const RELAYS = [
-  "wss://relay.damus.io",
-  "wss://nos.lol",
-  "wss://relay.nostr.band",
-];
+const RELAYS = ["wss://relay.damus.io", "wss://nos.lol", "wss://relay.nostr.band"];
 
 const DISPUTE_PERIOD_MS = 42_000;
 const TICK_INTERVAL_MS = 1_000;
@@ -88,8 +85,9 @@ function main() {
           const identity = store.getIdentity(oldPubkey);
           if (identity?.migrationStatus === "competing") {
             // Cancel any pending resolution — we need to re-evaluate with the new claim
-            if (pendingResolutions.has(oldPubkey)) {
-              clearTimeout(pendingResolutions.get(oldPubkey)!);
+            const existing = pendingResolutions.get(oldPubkey);
+            if (existing) {
+              clearTimeout(existing);
             }
             log("RESOLVING competing migrations by OTS timestamp...");
             const timer = setTimeout(async () => {
@@ -113,9 +111,13 @@ function main() {
                     earliestTs = ts;
                     earliestWlId = mig.whitelistEventId;
                   }
-                  log(`  OTS timestamp for ${npubEncode(mig.newPubkey).slice(0, 12)}...: ${ts ? new Date(ts * 1000).toISOString() : "pending"}`);
+                  log(
+                    `  OTS timestamp for ${npubEncode(mig.newPubkey).slice(0, 12)}...: ${ts ? new Date(ts * 1000).toISOString() : "pending"}`,
+                  );
                 } else {
-                  log(`  No confirmed OTS for ${npubEncode(mig.newPubkey).slice(0, 12)}... — cannot resolve without Bitcoin proof`);
+                  log(
+                    `  No confirmed OTS for ${npubEncode(mig.newPubkey).slice(0, 12)}... — cannot resolve without Bitcoin proof`,
+                  );
                 }
               }
               if (earliestWlId) {
@@ -143,7 +145,7 @@ function main() {
     for (const pubkey of accepted) {
       const identity = store.getIdentity(pubkey);
       if (!identity?.migrations.length) continue;
-      const name = identity.name ?? npubEncode(pubkey).slice(0, 12) + "...";
+      const name = identity.name ?? `${npubEncode(pubkey).slice(0, 12)}...`;
       const newKey = identity.migrations[0].newPubkey;
       log(`ACCEPTED *** ${name} migrated to ${npubEncode(newKey).slice(0, 12)}... — dispute period expired ***`);
       log(`         Events from ${npubEncode(newKey).slice(0, 12)}... will now show as ${name}`);
@@ -163,7 +165,7 @@ function main() {
     for (const identity of store.getAllIdentities()) {
       if (identity.migrationStatus === "none" && !identity.name) continue;
       const name = identity.name ?? "unnamed";
-      const npub = npubEncode(identity.pubkey).slice(0, 20) + "...";
+      const npub = `${npubEncode(identity.pubkey).slice(0, 20)}...`;
       console.log(`   ${name} (${npub})`);
       console.log(`     Whitelists: ${identity.whitelists.length}`);
       console.log(`     Migration: ${identity.migrationStatus}`);

@@ -1,8 +1,9 @@
 // src/client/interpreter.ts
+
+import { npubEncode } from "nostr-tools/nip19";
 import type { Event } from "nostr-tools/pure";
 import { verifyEvent } from "nostr-tools/pure";
-import { npubEncode } from "nostr-tools/nip19";
-import { IdentityStore } from "./state";
+import type { IdentityStore } from "./state";
 
 export class EventInterpreter {
   private store: IdentityStore;
@@ -24,17 +25,23 @@ export class EventInterpreter {
     }
 
     switch (event.kind) {
-      case 0: return this.handleProfile(event);
-      case 1: return this.handleNote(event);
-      case 1776: return this.handleWhitelist(event);
-      case 1040: return this.handleOTS(event);
-      case 1777: return this.handleMigration(event);
-      default: return "";
+      case 0:
+        return this.handleProfile(event);
+      case 1:
+        return this.handleNote(event);
+      case 1776:
+        return this.handleWhitelist(event);
+      case 1040:
+        return this.handleOTS(event);
+      case 1777:
+        return this.handleMigration(event);
+      default:
+        return "";
     }
   }
 
   private short(pubkey: string): string {
-    return npubEncode(pubkey).slice(0, 12) + "...";
+    return `${npubEncode(pubkey).slice(0, 12)}...`;
   }
 
   private nameOrShort(pubkey: string): string {

@@ -1,5 +1,5 @@
-import { finalizeEvent } from "nostr-tools/pure";
 import type { VerifiedEvent } from "nostr-tools/pure";
+import { finalizeEvent } from "nostr-tools/pure";
 import { hexToBytes } from "nostr-tools/utils";
 
 /** Interface for OTS providers (mock or real). Async to support network-based providers. */
@@ -40,7 +40,7 @@ export class MockOTSProvider implements OTSProvider {
   async extractTimestamp(proof: Uint8Array): Promise<number | null> {
     const decoded = new TextDecoder().decode(proof);
     const parts = decoded.split(":");
-    return parts[2] ? parseInt(parts[2]) : null;
+    return parts[2] ? parseInt(parts[2], 10) : null;
   }
 }
 
@@ -53,7 +53,7 @@ export async function createOTSAttestation(
   attestedEvent: VerifiedEvent,
   signerSk: Uint8Array,
   provider: OTSProvider,
-  relayUrl: string = ""
+  relayUrl: string = "",
 ): Promise<VerifiedEvent> {
   const digest = hexToBytes(attestedEvent.id);
   const proof = await provider.stamp(digest);
@@ -69,6 +69,6 @@ export async function createOTSAttestation(
         ["k", String(attestedEvent.kind)],
       ],
     },
-    signerSk
+    signerSk,
   );
 }
