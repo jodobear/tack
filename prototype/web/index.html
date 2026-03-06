@@ -525,7 +525,7 @@
         };
       }
 
-      // Update "Post as" dropdown
+      // Update "Post as" dropdown and auto-select first identity
       const postAs = document.getElementById("post-as");
       while (postAs.options.length > 1) postAs.remove(1);
       for (const [name, k] of Object.entries(state.loadedKeys)) {
@@ -534,6 +534,7 @@
         opt.textContent = `${name} (${k.npub.slice(0, 12)}...)`;
         postAs.appendChild(opt);
       }
+      if (postAs.options.length > 1) postAs.selectedIndex = 1;
 
       addFeedEntry(
         "system",
@@ -703,8 +704,12 @@
     // --- Quick Post handler ---
     document.getElementById("btn-post").addEventListener("click", async () => {
       const name = document.getElementById("post-as").value;
-      const text = document.getElementById("post-text").value.trim();
+      const textEl = document.getElementById("post-text");
+      const text = textEl.value.trim();
       if (!name || !text) return;
+
+      // Clear immediately to prevent double-fire from Enter + implicit click
+      textEl.value = "";
 
       const key = state.loadedKeys[name];
       if (!key) return;
@@ -722,11 +727,13 @@
       addFeedEntry("system", `Published kind:1 as ${name} → ${ok}/${RELAYS.length} relays`);
 
       processEvent(event);
-      document.getElementById("post-text").value = "";
     });
 
     document.getElementById("post-text").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") document.getElementById("btn-post").click();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("btn-post").click();
+      }
     });
 
     // --- Demo event publishing ---
@@ -750,13 +757,29 @@
         Promise.allSettled(state.pool.publish(RELAYS, profileEvent));
       }
 
-      // Publish NIP-41 events (whitelists + OTS)
+      // Create kind:1040 OTS events on the fly if demo set only has raw proofs
+      const identitySkBytes = hexToBytes(ds.keys.identity.sk);
+      for (const wl of [ds.legitimateWhitelist, ds.attackerWhitelist]) {
+        if (!wl.otsEvent && wl.otsProofBase64 && wl.event) {
+          wl.otsEvent = finalizeEvent({
+            kind: 1040,
+            content: wl.otsProofBase64,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [
+              ["e", wl.event.id, RELAYS[0]],
+              ["k", "1776"],
+            ],
+          }, identitySkBytes);
+        }
+      }
+
+      // Publish NIP-41 events (whitelists + OTS), skip any remaining nulls
       const events = [
         ds.legitimateWhitelist.event,
         ds.legitimateWhitelist.otsEvent,
         ds.attackerWhitelist.event,
         ds.attackerWhitelist.otsEvent,
-      ];
+      ].filter(Boolean);
 
       for (const event of events) {
         processEvent(event);
