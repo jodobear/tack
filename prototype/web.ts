@@ -62,7 +62,8 @@ const server = Bun.serve({
         const digest = new Uint8Array(Buffer.from(digestHex, "hex"));
 
         const verified = await otsProvider.verify(proof, digest);
-        return Response.json({ verified });
+        const timestamp = await otsProvider.extractTimestamp(proof);
+        return Response.json({ verified, timestamp });
       } catch (e: any) {
         return Response.json({ error: e.message }, { status: 400 });
       }

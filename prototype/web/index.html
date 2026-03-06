@@ -389,7 +389,7 @@
 
       <div class="topbar-spacer"></div>
 
-      <span id="topbar-status" style="color: #555; font-size: 11px;">disconnected</span>
+      <span id="topbar-status" style="color: #555; font-size: 11px;">ready</span>
     </div>
 
     <div id="main">
@@ -649,7 +649,8 @@
       if (results.length > 0) {
         results.sort((a, b) => a.timestamp - b.timestamp);
         const winner = results[0];
-        addFeedEntry("system", `OTS resolved: ${npubEncode(winner.mig.newPubkey).slice(0, 12)}... wins`);
+        state.store.resolveCompeting(identityPubkey, winner.mig.whitelistEventId);
+        addFeedEntry("system", `OTS resolved: ${npubEncode(winner.mig.newPubkey).slice(0, 12)}... wins (timestamp: ${winner.timestamp})`);
         updateIdentityCards();
         updateInspector();
         updateDisputeBar();
@@ -818,10 +819,13 @@
       sidebar.appendChild(container);
     }
 
-    // --- Placeholder update functions (filled in Tasks 4-6) ---
+    // --- UI update functions ---
     function updateIdentityCards() {
       const sidebar = document.getElementById("identity-list");
+      // Preserve demo action buttons (if any) before clearing
+      const demoActions = sidebar.querySelector(".demo-actions");
       sidebar.textContent = "";
+      if (demoActions) sidebar.appendChild(demoActions);
 
       const identities = state.store.getAllIdentities();
 
