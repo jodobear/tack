@@ -14,7 +14,7 @@ describe("verifyMigration", () => {
     const provider = new MockOTSProvider();
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
 
     return { whitelist, ots, migration, provider, identitySk, recoverySk };
@@ -34,7 +34,7 @@ describe("verifyMigration", () => {
     const provider = new MockOTSProvider();
 
     const whitelist = createWhitelistEvent(identitySk, getPublicKey(recoverySk));
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     // Attacker signs migration with their own key (not whitelisted)
     const migration = createMigrationEvent(attackerSk, identityPubkey, whitelist.id, ots.id);
 
@@ -63,14 +63,14 @@ describe("resolveCompetingMigrations", () => {
     const recovery1Sk = generateSecretKey();
     const provider1 = new MockOTSProvider(1000);
     const whitelist1 = createWhitelistEvent(identitySk, getPublicKey(recovery1Sk));
-    const ots1 = await createOTSAttestation(whitelist1, identitySk, provider1);
+    const ots1 = await createOTSAttestation(whitelist1, identitySk, provider1, "wss://relay.example.com");
     const migration1 = createMigrationEvent(recovery1Sk, identityPubkey, whitelist1.id, ots1.id);
 
     // Second whitelist (later timestamp)
     const recovery2Sk = generateSecretKey();
     const provider2 = new MockOTSProvider(2000);
     const whitelist2 = createWhitelistEvent(identitySk, getPublicKey(recovery2Sk));
-    const ots2 = await createOTSAttestation(whitelist2, identitySk, provider2);
+    const ots2 = await createOTSAttestation(whitelist2, identitySk, provider2, "wss://relay.example.com");
     const migration2 = createMigrationEvent(recovery2Sk, identityPubkey, whitelist2.id, ots2.id);
 
     // Use a fresh provider for verification (it can verify both mock formats)

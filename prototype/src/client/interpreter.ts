@@ -9,6 +9,8 @@ export class EventInterpreter {
   private store: IdentityStore;
   // OTS event ID → attested whitelist event ID
   private otsMap = new Map<string, string>();
+  // Reverse: attested event ID → OTS event ID (O(1) lookup)
+  private reverseOtsMap = new Map<string, string>();
   // Whitelist event ID → { pubkey, recoveryPubkey } — pending OTS linkage
   private pendingWhitelists = new Map<string, { pubkey: string; recoveryPubkey: string }>();
 
@@ -87,6 +89,7 @@ export class EventInterpreter {
     const attestedEventId = event.tags.find((t) => t[0] === "e")?.[1];
     if (!attestedEventId) return `OTS      (invalid: no e tag)`;
     this.otsMap.set(event.id, attestedEventId);
+    this.reverseOtsMap.set(attestedEventId, event.id);
 
     // Complete pending whitelist
     const pending = this.pendingWhitelists.get(attestedEventId);
@@ -130,9 +133,6 @@ export class EventInterpreter {
   }
 
   private findOtsForWhitelist(whitelistEventId: string): string | null {
-    for (const [otsId, wlId] of this.otsMap) {
-      if (wlId === whitelistEventId) return otsId;
-    }
-    return null;
+    return this.reverseOtsMap.get(whitelistEventId) ?? null;
   }
 }

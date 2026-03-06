@@ -10,10 +10,10 @@ describe("createOTSAttestation", () => {
     const whitelist = createWhitelistEvent(sk, getPublicKey(recoverySk));
     const provider = new MockOTSProvider();
 
-    const ots = await createOTSAttestation(whitelist, sk, provider);
+    const ots = await createOTSAttestation(whitelist, sk, provider, "wss://relay.example.com");
 
     expect(ots.kind).toBe(1040);
-    expect(ots.tags).toContainEqual(["e", whitelist.id, ""]);
+    expect(ots.tags).toContainEqual(["e", whitelist.id, "wss://relay.example.com"]);
     expect(ots.tags).toContainEqual(["k", "1776"]);
     expect(ots.content.length).toBeGreaterThan(0);
     expect(verifyEvent(ots)).toBe(true);

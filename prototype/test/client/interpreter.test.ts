@@ -58,7 +58,7 @@ describe("EventInterpreter", () => {
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
 
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
 
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
@@ -78,7 +78,7 @@ describe("EventInterpreter", () => {
     const provider = new MockOTSProvider();
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
 
     // OTS first, then whitelist
     interpreter.handleEvent(ots);
@@ -97,7 +97,7 @@ describe("EventInterpreter", () => {
     const provider = new MockOTSProvider();
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
 
     // Migration arrives FIRST — before whitelist and OTS → dropped
@@ -120,13 +120,13 @@ describe("EventInterpreter", () => {
     // Legitimate whitelist
     const wl1 = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(wl1);
-    const ots1 = await createOTSAttestation(wl1, identitySk, provider);
+    const ots1 = await createOTSAttestation(wl1, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots1);
 
     // Attacker whitelist (signed with same identitySk — compromised)
     const wl2 = createWhitelistEvent(identitySk, evilPubkey);
     interpreter.handleEvent(wl2);
-    const ots2 = await createOTSAttestation(wl2, identitySk, provider);
+    const ots2 = await createOTSAttestation(wl2, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots2);
 
     // Evil migration first
@@ -139,5 +139,55 @@ describe("EventInterpreter", () => {
 
     expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("competing");
     expect(log).toContain("COMPETING");
+  });
+
+  test("kind:0 with invalid JSON content is handled gracefully", () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const sk = generateSecretKey();
+
+    const event = finalizeEvent(
+      { kind: 0, created_at: Math.floor(Date.now() / 1000), tags: [], content: "not json" },
+      sk,
+    );
+
+    const log = interpreter.handleEvent(event);
+    expect(log).toContain("invalid JSON");
+  });
+
+  test("kind:1776 without p tag is handled gracefully", () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const sk = generateSecretKey();
+
+    const event = finalizeEvent({ kind: 1776, created_at: Math.floor(Date.now() / 1000), tags: [], content: "" }, sk);
+
+    const log = interpreter.handleEvent(event);
+    expect(log).toContain("invalid");
+  });
+
+  test("kind:1040 without e tag is handled gracefully", () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const sk = generateSecretKey();
+
+    const event = finalizeEvent({ kind: 1040, created_at: Math.floor(Date.now() / 1000), tags: [], content: "" }, sk);
+
+    const log = interpreter.handleEvent(event);
+    expect(log).toContain("invalid");
+  });
+
+  test("kind:1777 with missing tags is handled gracefully", () => {
+    const store = new IdentityStore();
+    const interpreter = new EventInterpreter(store);
+    const sk = generateSecretKey();
+
+    const event = finalizeEvent(
+      { kind: 1777, created_at: Math.floor(Date.now() / 1000), tags: [["p", "abc"]], content: "" },
+      sk,
+    );
+
+    const log = interpreter.handleEvent(event);
+    expect(log).toContain("invalid");
   });
 });

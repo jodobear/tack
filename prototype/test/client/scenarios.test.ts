@@ -52,7 +52,7 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
     const migration = createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id);
     interpreter.handleEvent(migration);
@@ -97,7 +97,7 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id));
 
@@ -127,14 +127,14 @@ describe("NIP-41 Scenarios", () => {
     const providerEarly = new MockOTSProvider(1000);
     const wl1 = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(wl1);
-    const ots1 = await createOTSAttestation(wl1, identitySk, providerEarly);
+    const ots1 = await createOTSAttestation(wl1, identitySk, providerEarly, "wss://relay.example.com");
     interpreter.handleEvent(ots1);
 
     // Attacker whitelist at T₂=2000 (later — attacker compromised key after)
     const providerLate = new MockOTSProvider(2000);
     const wl2 = createWhitelistEvent(identitySk, evilPubkey);
     interpreter.handleEvent(wl2);
-    const ots2 = await createOTSAttestation(wl2, identitySk, providerLate);
+    const ots2 = await createOTSAttestation(wl2, identitySk, providerLate, "wss://relay.example.com");
     interpreter.handleEvent(ots2);
 
     // Attacker migrates first
@@ -184,7 +184,7 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
 
     // Even with an old created_at, migration just arrived now
@@ -208,7 +208,7 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
 
     // Attacker signs migration with the actual recovery key
@@ -254,7 +254,7 @@ describe("NIP-41 Scenarios", () => {
 
     const whitelist = createWhitelistEvent(identitySk, recoveryPubkey);
     interpreter.handleEvent(whitelist);
-    const ots = await createOTSAttestation(whitelist, identitySk, provider);
+    const ots = await createOTSAttestation(whitelist, identitySk, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots);
 
     // Same logical claim published twice (different event IDs but same newPubkey + whitelistEventId)
@@ -284,7 +284,7 @@ describe("NIP-41 Scenarios", () => {
     // A whitelists B
     const wl1 = createWhitelistEvent(skA, pkB);
     interpreter.handleEvent(wl1);
-    const ots1 = await createOTSAttestation(wl1, skA, provider);
+    const ots1 = await createOTSAttestation(wl1, skA, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots1);
     interpreter.handleEvent(createMigrationEvent(skB, pkA, wl1.id, ots1.id));
 
@@ -295,7 +295,7 @@ describe("NIP-41 Scenarios", () => {
     // B whitelists C
     const wl2 = createWhitelistEvent(skB, pkC);
     interpreter.handleEvent(wl2);
-    const ots2 = await createOTSAttestation(wl2, skB, provider);
+    const ots2 = await createOTSAttestation(wl2, skB, provider, "wss://relay.example.com");
     interpreter.handleEvent(ots2);
     interpreter.handleEvent(createMigrationEvent(skC, pkB, wl2.id, ots2.id));
 

@@ -36,6 +36,7 @@ function main() {
   const store = new IdentityStore(DISPUTE_PERIOD_MS);
   const interpreter = new EventInterpreter(store);
   const pool = new SimplePool();
+  const MAX_SEEN_IDS = 10_000;
   const seenIds = new Set<string>();
 
   // Track competing migrations that need OTS resolution
@@ -57,10 +58,17 @@ function main() {
   // Migration events: accept ALL, no author filter, no time limit
   filters.push({ kinds: [1776, 1040, 1777] });
 
+  // nostr-tools types `subscribeMany(relays, filter: Filter)` but runtime accepts Filter[].
+  // Our two filters cannot be merged: kind:0/1 uses authors+since, kind:1776/1040/1777 does not.
   const sub = pool.subscribeMany(RELAYS, filters as any, {
     alreadyHaveEvent: (id) => {
       if (seenIds.has(id)) return true;
       seenIds.add(id);
+      // Evict oldest entries when bounded limit is reached
+      if (seenIds.size > MAX_SEEN_IDS) {
+        const first = seenIds.values().next().value;
+        if (first) seenIds.delete(first);
+      }
       return false;
     },
     onevent: (event) => {
@@ -123,7 +131,11 @@ function main() {
               if (earliestWlId) {
                 store.resolveCompeting(oldPubkey, earliestWlId);
                 const winner = currentIdentity.migrations[0];
-                log(`RESOLVED *** ${npubEncode(winner.newPubkey).slice(0, 12)}... wins (earlier OTS timestamp) ***`);
+                if (winner) {
+                  log(`RESOLVED *** ${npubEncode(winner.newPubkey).slice(0, 12)}... wins (earlier OTS timestamp) ***`);
+                } else {
+                  log(`RESOLVED — all competing claims filtered out (no matching whitelist)`);
+                }
               } else {
                 log(`UNRESOLVED — no confirmed OTS timestamps available yet, will re-evaluate on next competing claim`);
               }

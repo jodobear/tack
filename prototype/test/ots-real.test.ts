@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { info, read } from "@lacrypta/typescript-opentimestamps";
 import { RealOTSProvider } from "../src/ots-real";
 
+// Network-dependent: these tests hit real OTS calendar servers.
+// They may fail if offline or servers are unreachable.
 describe("RealOTSProvider", () => {
   test("stamps a digest against real calendar servers", async () => {
     const provider = new RealOTSProvider();

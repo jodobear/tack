@@ -53,7 +53,7 @@ export async function createOTSAttestation(
   attestedEvent: VerifiedEvent,
   signerSk: Uint8Array,
   provider: OTSProvider,
-  relayUrl: string = "",
+  relayUrl: string,
 ): Promise<VerifiedEvent> {
   const digest = hexToBytes(attestedEvent.id);
   const proof = await provider.stamp(digest);
