@@ -637,7 +637,55 @@
     }, 1000);
 
     // --- Placeholder update functions (filled in Tasks 4-6) ---
-    function updateIdentityCards() {}
+    function updateIdentityCards() {
+      const sidebar = document.getElementById("identity-list");
+      sidebar.textContent = "";
+
+      const identities = state.store.getAllIdentities();
+
+      for (const id of identities) {
+        const card = document.createElement("div");
+        card.className = `identity-card${state.selectedPubkey === id.pubkey ? " selected" : ""}`;
+
+        const nameDiv = document.createElement("div");
+        nameDiv.className = "name";
+        nameDiv.textContent = id.name ?? "unknown";
+        card.appendChild(nameDiv);
+
+        const npubDiv = document.createElement("div");
+        npubDiv.className = "npub";
+        npubDiv.textContent = `${npubEncode(id.pubkey).slice(0, 16)}...`;
+        card.appendChild(npubDiv);
+
+        const badge = document.createElement("span");
+        badge.className = `badge badge-${id.migrationStatus}`;
+        badge.textContent = id.migrationStatus;
+        card.appendChild(badge);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.style.cssText = "font-size:10px;color:#666;margin-top:4px";
+        meta.textContent = `Whitelists: ${id.whitelists.length} | Migrations: ${id.migrations.length}`;
+        card.appendChild(meta);
+
+        const resolved = state.store.resolveIdentity(id.pubkey);
+        if (resolved !== id.pubkey) {
+          const chain = document.createElement("div");
+          chain.className = "meta";
+          chain.style.cssText = "font-size:10px;color:#7c4dff;margin-top:2px";
+          chain.textContent = `→ ${npubEncode(resolved).slice(0, 16)}...`;
+          card.appendChild(chain);
+        }
+
+        card.addEventListener("click", () => {
+          state.selectedPubkey = id.pubkey;
+          updateIdentityCards();
+          updateInspector();
+        });
+
+        sidebar.appendChild(card);
+      }
+    }
     function updateInspector() {}
     function updateDisputeBar() {}
   </script>
