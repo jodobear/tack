@@ -587,6 +587,8 @@
     // --- Event deduplication and processing ---
     const seenIds = new Set();
     const MAX_SEEN = 10_000;
+    const otsProofCache = new Map();
+    let otsResolveTimeout = null;
 
     function processEvent(event) {
       if (seenIds.has(event.id)) return;
@@ -601,9 +603,57 @@
         addFeedEntry(event.kind, log, event);
       }
 
+      if (event.kind === 1040 && event.content) {
+        otsProofCache.set(event.id, event.content);
+      }
+
       updateIdentityCards();
       updateInspector();
       updateDisputeBar();
+
+      for (const id of state.store.getAllIdentities()) {
+        if (id.migrationStatus === "competing") {
+          if (otsResolveTimeout) clearTimeout(otsResolveTimeout);
+          otsResolveTimeout = setTimeout(() => resolveViaOTS(id.pubkey), 500);
+        }
+      }
+    }
+
+    async function resolveViaOTS(identityPubkey) {
+      const identity = state.store.getIdentity(identityPubkey);
+      if (!identity || identity.migrationStatus !== "competing") return;
+
+      const results = [];
+      for (const mig of identity.migrations) {
+        const proof = otsProofCache.get(mig.otsEventId);
+        if (!proof) continue;
+
+        try {
+          const resp = await fetch("/api/ots-verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              proofBase64: proof,
+              digestHex: mig.whitelistEventId,
+            }),
+          });
+          const result = await resp.json();
+          if (result.verified) {
+            results.push({ mig, timestamp: result.timestamp ?? 0 });
+          }
+        } catch (e) {
+          console.error("OTS verify failed:", e);
+        }
+      }
+
+      if (results.length > 0) {
+        results.sort((a, b) => a.timestamp - b.timestamp);
+        const winner = results[0];
+        addFeedEntry("system", `OTS resolved: ${npubEncode(winner.mig.newPubkey).slice(0, 12)}... wins`);
+        updateIdentityCards();
+        updateInspector();
+        updateDisputeBar();
+      }
     }
 
     // --- Subscription management ---
