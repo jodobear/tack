@@ -12,7 +12,9 @@
     "check-demo": "bun run check-demo.ts",
     "prepare-demo": "bun run prepare-demo.ts",
     "upgrade-demo": "bun run upgrade-demo.ts",
-    "client": "bun run client.ts"
+    "client": "bun run client.ts",
+    "build:web": "bun build src/web-entry.ts --outfile web/bundle.js --target browser --format esm",
+    "web": "bun run build:web && bun run web.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.6",
