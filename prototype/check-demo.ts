@@ -1,11 +1,14 @@
 // check-demo.ts — Show OTS status and calendar URLs for all prepared demo sets.
+// Exports .ots files for verification on https://opentimestamps.org
 //
 // Usage:
 //   bun run check-demo           # check all sets
 //   bun run check-demo -- 3      # check set 3 only
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { canUpgrade, canVerify, info, read } from "@lacrypta/typescript-opentimestamps";
+
+const OTS_DIR = "ots-proofs";
 
 function findDemoFiles(setNumber?: number): string[] {
   if (setNumber) return [`demo-prepared-${setNumber}.json`];
@@ -34,6 +37,14 @@ function proofStatus(proofBase64: string): { status: string; calendarUrls: strin
   return { status: "NO PENDING LEAVES", calendarUrls };
 }
 
+function exportOtsFile(setNumber: number, label: string, proofBase64: string): string {
+  if (!existsSync(OTS_DIR)) mkdirSync(OTS_DIR);
+  const filename = `${OTS_DIR}/set${setNumber}-${label}.ots`;
+  const proofBytes = Buffer.from(proofBase64, "base64");
+  writeFileSync(filename, proofBytes);
+  return filename;
+}
+
 function checkFile(file: string): void {
   let prepared: any;
   try {
@@ -48,11 +59,12 @@ function checkFile(file: string): void {
   console.log(`   Overall:  ${prepared.otsStatus}`);
 
   for (const [label, key] of [
-    ["Legitimate", "legitimateWhitelist"],
-    ["Attacker", "attackerWhitelist"],
+    ["legitimate", "legitimateWhitelist"],
+    ["attacker", "attackerWhitelist"],
   ] as const) {
     const wl = prepared[key];
-    console.log(`\n   ${label} whitelist:`);
+    const displayLabel = label.charAt(0).toUpperCase() + label.slice(1);
+    console.log(`\n   ${displayLabel} whitelist:`);
     console.log(`     Event ID: ${wl.event.id}`);
 
     const { status, calendarUrls } = proofStatus(wl.otsProofBase64);
@@ -68,8 +80,9 @@ function checkFile(file: string): void {
       }
     }
 
-    // Show digest for manual verification on opentimestamps.org
-    console.log(`     Digest:   ${wl.event.id}`);
+    // Export .ots file for opentimestamps.org verification
+    const otsFile = exportOtsFile(prepared.set, label, wl.otsProofBase64);
+    console.log(`     .ots file: ${otsFile}`);
   }
 }
 
@@ -90,11 +103,11 @@ function main() {
     checkFile(file);
   }
 
-  console.log("\n=== Verification ===\n");
-  console.log("   To verify manually:");
-  console.log("   1. Copy a Calendar URL above and open in browser");
-  console.log("   2. Or use: bun run check-ots <otsProofBase64-from-json>");
-  console.log("   3. Or visit https://opentimestamps.org and upload the .ots proof\n");
+  console.log("\n=== How to Verify ===\n");
+  console.log(`   .ots proof files exported to ${OTS_DIR}/`);
+  console.log("   1. Go to https://opentimestamps.org");
+  console.log(`   2. Drag any .ots file from ${OTS_DIR}/ onto the page`);
+  console.log("   3. Status will show PENDING or the Bitcoin block timestamp\n");
 }
 
 main();
