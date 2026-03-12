@@ -1,8 +1,8 @@
-# Krousl — Key Rotation for Nostr
+# Tack — Key Rotation for Nostr
 
 ## Project State
 
-Phases 1 (research) and 2 (design) are complete. Research outputs are in `docs/research/`. We are now in Phase 3 (specification).
+Phases 1–3 are complete. We are in Phase 4 (prototype) — core library, CLI client, and web demo are built.
 
 ## What We're Building
 
@@ -39,15 +39,15 @@ These are separate NIPs for separate use cases. Each event kind has one clear me
 |---|---|---|
 | 1 Research | Complete | `docs/research/*.md` |
 | 2 Design | Complete | `docs/research/key-rotation-architecture.md` |
-| 3 Spec | **Current — #829 first, then #1056** | `specs/*.md` |
-| 4 Prototype | Pending | `prototype/` |
+| 3 Spec | Complete | `specs/*.md` |
+| 4 Prototype | **Current** | `prototype/` |
 
 **To start or continue work**: read the current phase's prompt file in `prompts/`.
 
 ## File Organization
 
 ```
-krousl/
+tack/
 ├── CLAUDE.md                 ← this file
 ├── prompts/                  ← per-phase task instructions
 ├── docs/

@@ -7,7 +7,7 @@ import { RealOTSProvider } from "./src/ots-real";
 
 const otsProvider = new RealOTSProvider();
 
-const PORT = 3041;
+const PORT = Number(process.env.PORT) || 3041;
 const WEB_DIR = join(import.meta.dir, "web");
 
 const MIME_TYPES: Record<string, string> = {

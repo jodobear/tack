@@ -1,6 +1,6 @@
 # Nostr Key Rotation Architecture
 
-**Project**: Krousl — Key Rotation for Nostr
+**Project**: Tack — Key Rotation for Nostr
 **Phase**: 2 (Architectural Design)
 **Date**: 2026-03-05
 **Builds on**: Phase 1 outputs (`docs/research/nip41-comparative-analysis.md`, `docs/research/frostr-evaluation.md`)

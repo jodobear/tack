@@ -22,7 +22,7 @@ bun install
 bun test
 ```
 
-**Expected:** 43 tests pass across 7 files, 0 failures.
+**Expected:** 48 tests pass across 7 files, 0 failures.
 
 ### Step 3: Understand what's being tested
 
@@ -32,7 +32,7 @@ bun test
 | `test/ots.test.ts` | 2 | OTS stamping + attestation creation |
 | `test/ots-real.test.ts` | 2 | Real OTS calendar server (network), prints calendar URLs for verification |
 | `test/verify.test.ts` | 9 | Migration verification + competing resolution |
-| `test/client/state.test.ts` | 13 | IdentityStore state machine |
+| `test/client/state.test.ts` | 14 | IdentityStore state machine (incl. OTS verification gate) |
 | `test/client/interpreter.test.ts` | 6 | EventInterpreter (Nostr event → state) |
 | `test/client/scenarios.test.ts` | 7 | End-to-end scenario coverage |
 
@@ -76,8 +76,9 @@ bun test test/client/state.test.ts
 Key behaviors to verify:
 - Multiple whitelists per identity (Scenario 2)
 - Dispute period timing (first-seen, not `created_at`)
-- `tick()` only accepts after dispute period expires
-- `resolveCompeting()` picks winner by whitelist event ID
+- `tick()` requires **both** OTS verification AND dispute period expiry (PR#829 check #4)
+- `tick()` does NOT accept when OTS is unverified (even after dispute period)
+- `resolveCompeting()` picks winner by whitelist event ID and marks OTS as verified
 - Chain resolution with cycle protection
 
 ---

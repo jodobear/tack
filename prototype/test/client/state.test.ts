@@ -85,10 +85,22 @@ describe("IdentityStore", () => {
     store.handleProfile("pubkeyA", "Chuck");
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
+    store.markOtsVerified("pubkeyA", "wlId1"); // PR#829: OTS verified before acceptance
     await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toHaveLength(1);
     expect(store.getIdentity("pubkeyA")?.migrationStatus).toBe("accepted");
+  });
+
+  test("tick() does NOT accept when OTS is unverified (PR#829 check #4)", async () => {
+    const store = new IdentityStore(100);
+    store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
+    store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
+    // NO markOtsVerified call
+    await new Promise((r) => setTimeout(r, 150));
+    const accepted = store.tick();
+    expect(accepted).toHaveLength(0);
+    expect(store.getIdentity("pubkeyA")?.migrationStatus).toBe("pending");
   });
 
   test("resolveIdentity links new key to old after acceptance (Scenario 5/6)", async () => {
@@ -96,6 +108,7 @@ describe("IdentityStore", () => {
     store.handleProfile("pubkeyA", "Chuck");
     store.handleWhitelist("pubkeyA", "recoveryB", "wlId1", "otsId1");
     store.handleMigration("recoveryB", "pubkeyA", "wlId1", "otsId1", "migId1");
+    store.markOtsVerified("pubkeyA", "wlId1");
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("recoveryB")).toBe("pubkeyA");
@@ -112,12 +125,14 @@ describe("IdentityStore", () => {
     // A → B
     store.handleWhitelist("A", "B", "wl1", "ots1");
     store.handleMigration("B", "A", "wl1", "ots1", "mig1");
+    store.markOtsVerified("A", "wl1");
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("B")).toBe("A");
     // B → C
     store.handleWhitelist("B", "C", "wl2", "ots2");
     store.handleMigration("C", "B", "wl2", "ots2", "mig2");
+    store.markOtsVerified("B", "wl2");
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity("C")).toBe("A"); // full chain

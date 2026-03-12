@@ -190,7 +190,7 @@ This is a meaningful operational burden: running a Bitcoin node, keeping a walle
 **Mitigations in NIP-41 proposals**:
 - **PR #829**: 60-day waiting period. Earliest valid `kind:1776` wins among competing claims.
 - **PR #1056**: Social verification — trusted contacts vouch for real owner.
-- **Krousl architecture**: Pre-rotation commitment *before* compromise + OTS timestamp. The attacker cannot backdate a commitment to before the legitimate one.
+- **Tack architecture**: Pre-rotation commitment *before* compromise + OTS timestamp. The attacker cannot backdate a commitment to before the legitimate one.
 
 **Key insight**: OTS only helps if you timestamp your pre-rotation event **before compromise occurs**. Post-compromise, OTS is a race that favors the attacker (who has the key and may be faster to act). This is the fundamental argument for pre-rotation: set up your recovery key while your key is still secure.
 
@@ -252,7 +252,7 @@ jb55 (PR #829, 2023-10-19) expressed concern about "tying core protocol features
 
 ---
 
-## 7. Implications for Krousl Architecture
+## 7. Implications for Tack Architecture
 
 ### 7.1 OTS Should Be Optional, Not Mandatory
 
@@ -262,7 +262,7 @@ jb55 (PR #829, 2023-10-19) expressed concern about "tying core protocol features
 3. Many users will not set up pre-rotation in advance anyway.
 4. Social verification provides a fallback that doesn't depend on external infrastructure.
 
-**Current krousl position** (from key-rotation-architecture.md): OTS is optional but recommended ("SHOULD be OTS-timestamped"). This is the correct design choice.
+**Current tack position** (from key-rotation-architecture.md): OTS is optional but recommended ("SHOULD be OTS-timestamped"). This is the correct design choice.
 
 ### 7.2 OTS Provides a Confidence Gradient, Not a Binary
 

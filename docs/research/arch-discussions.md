@@ -36,7 +36,7 @@ The kind number choice is actually a political question as much as a technical o
 My recommendation
 Reuse kind:18 for migration (extends #1056 with optional proof tags). New kinds for the rest (pre-rotation, attestation, revocation are genuinely new abstractions not present in any single proposal).
 
-This positions Krousl as building on #1056 (the simplest, most widely supported base) rather than competing with it. Want me to update the design doc to reflect this?
+This positions Tack as building on #1056 (the simplest, most widely supported base) rather than competing with it. Want me to update the design doc to reflect this?
 
 - not yet, we build our reasonins then evaluate and then can proceed to defiing. Just note these
 - also, have you verified if these kinds are available and not being currently used?

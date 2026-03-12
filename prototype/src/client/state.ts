@@ -14,6 +14,7 @@ export interface MigrationRecord {
   otsEventId: string;
   migrationEventId: string;
   firstSeenAt: number; // Date.now() — defense against withholding (Scenario 10)
+  otsVerified: boolean; // PR#829 check #4: OTS proof validated against Bitcoin
 }
 
 export interface Identity {
@@ -89,23 +90,41 @@ export class IdentityStore {
       otsEventId,
       migrationEventId,
       firstSeenAt: Date.now(),
+      otsVerified: false,
     });
 
     identity.migrationStatus = identity.migrations.length > 1 ? "competing" : "pending";
   }
 
   /**
+   * Mark a migration's OTS proof as verified against Bitcoin.
+   * PR#829 check #4: required before tick() will accept the migration.
+   */
+  markOtsVerified(identityPubkey: string, whitelistEventId: string): void {
+    const identity = this.identities.get(identityPubkey);
+    if (!identity) return;
+    const mig = identity.migrations.find((m) => m.whitelistEventId === whitelistEventId);
+    if (mig) mig.otsVerified = true;
+  }
+
+  /**
    * Resolve competing migrations: keep only the winner (by whitelist event ID).
    * Called after OTS comparison determines which whitelist is earlier.
+   * The winner is marked as OTS-verified since it was validated during resolution.
    */
   resolveCompeting(identityPubkey: string, winningWhitelistEventId: string): void {
     const identity = this.identities.get(identityPubkey);
     if (!identity) return;
     identity.migrations = identity.migrations.filter((m) => m.whitelistEventId === winningWhitelistEventId);
+    // Winner's OTS was verified during the comparison — mark it
+    for (const m of identity.migrations) m.otsVerified = true;
     identity.migrationStatus = identity.migrations.length > 0 ? "pending" : "none";
   }
 
-  /** Process expired dispute periods. Returns list of newly accepted identity pubkeys. */
+  /**
+   * Process expired dispute periods. Returns list of newly accepted identity pubkeys.
+   * PR#829 compliance: requires both dispute period expiry AND OTS verification.
+   */
   tick(): string[] {
     const now = Date.now();
     const accepted: string[] = [];
@@ -113,7 +132,8 @@ export class IdentityStore {
       if (identity.migrationStatus !== "pending") continue;
       if (identity.migrations.length !== 1) continue;
       const mig = identity.migrations[0];
-      if (now - mig.firstSeenAt >= this.disputePeriodMs) {
+      // PR#829 checks #3 + #4: dispute period expired AND OTS proof verified
+      if (mig.otsVerified && now - mig.firstSeenAt >= this.disputePeriodMs) {
         identity.migrationStatus = "accepted";
         this.migrationLinks.set(mig.newPubkey, identity.pubkey);
         accepted.push(identity.pubkey);

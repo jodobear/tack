@@ -1,6 +1,6 @@
 # PR #1056 Evaluation: Social Key Migration
 
-**Project**: Krousl — Key Rotation for Nostr
+**Project**: Tack — Key Rotation for Nostr
 **Phase**: 2 (Architectural Design)
 **Date**: 2026-03-05
 **Source**: https://github.com/nostr-protocol/nips/pull/1056 (vitorpamplona, 2024-02-16)

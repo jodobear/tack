@@ -141,7 +141,7 @@ Even without Dynamic-FROST, basic share refresh among remaining members after re
 | Revocation event | No | Protocol-level revocation kind that signers/relays respect |
 | Time-bounded delegation | No | Share refresh protocol + automated scheduling |
 
-**Implication for Krousl**: The delegation/revocation use cases are real and unserved. They occupy a space between FROSTR (custody) and NIP-41 (full key rotation). Krousl's protocol design should at minimum define the revocation event kind that could be used by both FROST-based and non-FROST-based delegation schemes. This is a "shared language" opportunity — the revocation mechanism should work regardless of whether the underlying custody is single-key, NIP-46, or FROST.
+**Implication for Tack**: The delegation/revocation use cases are real and unserved. They occupy a space between FROSTR (custody) and NIP-41 (full key rotation). Tack's protocol design should at minimum define the revocation event kind that could be used by both FROST-based and non-FROST-based delegation schemes. This is a "shared language" opportunity — the revocation mechanism should work regardless of whether the underlying custody is single-key, NIP-46, or FROST.
 
 ---
 
@@ -159,7 +159,7 @@ This means FROST threshold custody is not just a "nice to have" prevention layer
 
 ### Share refresh is not key rotation
 
-This is the critical distinction for Krousl. When the Nostr community says "key rotation," they mean migrating identity from one public key to another while maintaining continuity. This is the NIP-41 problem.
+This is the critical distinction for Tack. When the Nostr community says "key rotation," they mean migrating identity from one public key to another while maintaining continuity. This is the NIP-41 problem.
 
 FROST share refresh changes the share values while keeping the same secret and public key. This is **share rotation**, not **key rotation**. The terms are being conflated in discourse around FROSTR.
 
@@ -334,9 +334,9 @@ Cimatti et al. (2025, eprint 2024/896) describe Dynamic-FROST, combining FROST w
 
 Security proof: EU-CMA (Existential Unforgeability under Chosen-Message Attack).
 
-### Is it practical for Krousl?
+### Is it practical for Tack?
 
-**No. Dynamic-FROST is academic, not practical, for Krousl's near-term purposes.**
+**No. Dynamic-FROST is academic, not practical, for Tack's near-term purposes.**
 
 1. **No implementation exists anywhere.** The paper was published in 2025 in the Journal of Mathematical Cryptology. No reference implementation, no library, no integration with FROSTR or any other production system.
 
@@ -344,9 +344,9 @@ Security proof: EU-CMA (Existential Unforgeability under Chosen-Message Attack).
 
 3. **Even basic share refresh is not implemented in FROSTR.** The simpler proactive refresh (Herzberg et al. 1995) -- which only refreshes shares without changing group membership -- would cover the most important preventive use case and is much easier to implement. But even this is not in FROSTR's codebase.
 
-4. **Timeline mismatch.** Building on unimplemented features of an unimplemented extension of a partially-implemented system is three layers of speculation. Krousl cannot design around this.
+4. **Timeline mismatch.** Building on unimplemented features of an unimplemented extension of a partially-implemented system is three layers of speculation. Tack cannot design around this.
 
-Dynamic-FROST is relevant as a theoretical ceiling: it shows what is cryptographically achievable. If FROSTR eventually implements it, the Krousl architecture should be compatible. But it should not factor into near-term design decisions.
+Dynamic-FROST is relevant as a theoretical ceiling: it shows what is cryptographically achievable. If FROSTR eventually implements it, the Tack architecture should be compatible. But it should not factor into near-term design decisions.
 
 ---
 
@@ -395,7 +395,7 @@ The interaction is loose, not tight. Specifically:
 
 7. **FROST enables same-npub recovery for partial compromise.** This is FROSTR's unique contribution to the key rotation problem space. After partial compromise (< t shares), share refresh preserves the npub — something no NIP-41 proposal can offer. After full compromise, NIP-41 migration is the only option. The two mechanisms cover complementary failure modes along the compromise severity spectrum.
 
-This orthogonality is a design feature. **The key rotation protocol (Krousl's output) should not depend on FROSTR, and FROSTR should not be required for key rotation.** However, the protocol should define shared primitives (migration events, revocation events) that work for both FROST-based and single-key setups.
+This orthogonality is a design feature. **The key rotation protocol (Tack's output) should not depend on FROSTR, and FROSTR should not be required for key rotation.** However, the protocol should define shared primitives (migration events, revocation events) that work for both FROST-based and single-key setups.
 
 ---
 
@@ -463,7 +463,7 @@ The OpenSats grant (twelfth wave of Nostr grants) provides funding, but grant fu
 
 ### Protocol awareness: what each approach requires from the network
 
-| Dimension | FROSTR (threshold signing) | Krousl key rotation protocol |
+| Dimension | FROSTR (threshold signing) | Tack key rotation protocol |
 |---|---|---|
 | New event kinds | None for basic signing; kind:11100 for optional FROST config metadata | 3 (migration, attestation, pre-rotation) |
 | Relay changes | None | None (relays stay dumb), but SHOULD persist migration events |
@@ -476,7 +476,7 @@ FROSTR's protocol transparency is its strongest practical advantage. Our key rot
 
 ### Complexity comparison
 
-| Aspect | FROSTR | Krousl key rotation |
+| Aspect | FROSTR | Tack key rotation |
 |---|---|---|
 | Cryptographic primitives | Shamir SSS, FROST polynomial math, nonce commitment/aggregation, E2E encryption (ChaCha20-Poly1305), HMAC-based nonce derivation | Schnorr signatures (already universal), OTS timestamps (optional) |
 | Runtime requirements | t-of-n devices online simultaneously for every signing operation; relay-based P2P coordination between participants | Single signer publishes one event; social verification is asynchronous |
@@ -489,15 +489,15 @@ FROSTR's protocol transparency is its strongest practical advantage. Our key rot
 
 **For social clients (read-side):**
 - FROSTR: **Zero.** Social clients never see FROST. Events arrive with standard signatures.
-- Krousl: **Moderate.** Subscribe to migration and attestation event kinds. Display warning banners with confidence levels. Offer follow-list update button. Comparable to implementing NIP-25 reactions — a focused implementation, not a paradigm shift.
+- Tack: **Moderate.** Subscribe to migration and attestation event kinds. Display warning banners with confidence levels. Offer follow-list update button. Comparable to implementing NIP-25 reactions — a focused implementation, not a paradigm shift.
 
 **For signing infrastructure (write-side):**
 - FROSTR: **High.** Requires specialized applications (frost2x, igloo-desktop, igloo-server) that implement the full threshold signing protocol: nonce generation, commitment exchange, partial signature collection, aggregation, share storage, peer management.
-- Krousl: **Moderate.** Vault clients handle pre-rotation setup (generate recovery key, publish event, OTS-timestamp) and migration execution (construct migration event, sign with recovery key). This is specialized but much simpler than threshold signing coordination.
+- Tack: **Moderate.** Vault clients handle pre-rotation setup (generate recovery key, publish event, OTS-timestamp) and migration execution (construct migration event, sign with recovery key). This is specialized but much simpler than threshold signing coordination.
 
 ### User burden
 
-| User task | FROSTR difficulty | Krousl difficulty |
+| User task | FROSTR difficulty | Tack difficulty |
 |---|---|---|
 | Understanding the concept | High — "why do I need 2 of 3 devices to post?" | Medium — "you have a backup key in case your main key is stolen" |
 | Initial setup | High — generate shares, distribute to devices, verify each device, configure signing nodes, understand threshold model | Low — generate recovery keypair, click "set up recovery" in vault client |
@@ -506,7 +506,7 @@ FROSTR's protocol transparency is its strongest practical advantage. Our key rot
 | Compromise response | If partial: share refresh (not yet available, currently requires manual re-splitting with nsec) | Use recovery key to sign migration event (precommit-backed) or contact friends (social) |
 | Rotation / refresh | Currently: manual re-split requiring the nsec | Publish new pre-rotation event with fresh recovery key (replaceable event, one step) |
 
-The fundamental UX asymmetry: FROSTR imposes ongoing operational burden (multi-device coordination for every signing operation) in exchange for prevention. Our protocol imposes near-zero ongoing burden in exchange for recovery capability. A user who wants both gets prevention (FROSTR) without the rotation protocol adding any daily friction, and recovery (Krousl) without FROSTR being a prerequisite.
+The fundamental UX asymmetry: FROSTR imposes ongoing operational burden (multi-device coordination for every signing operation) in exchange for prevention. Our protocol imposes near-zero ongoing burden in exchange for recovery capability. A user who wants both gets prevention (FROSTR) without the rotation protocol adding any daily friction, and recovery (Tack) without FROSTR being a prerequisite.
 
 ---
 
@@ -570,13 +570,13 @@ The crypto primitives exist in `@vbyte/frost`. Building the protocol coordinatio
 
 ---
 
-## 12. FROSTR Mapped to Krousl's Problem Space
+## 12. FROSTR Mapped to Tack's Problem Space
 
 ### Sub-problem mapping
 
-| Krousl sub-problem | FROSTR addresses it? | How? | Limitations |
+| Tack sub-problem | FROSTR addresses it? | How? | Limitations |
 |---|---|---|---|
-| **Existing key compromise (no setup)** | **No** | FROSTR has no recovery mechanism after full compromise. The attacker has s. | This IS the NIP-41/Krousl problem. FROSTR is irrelevant here. |
+| **Existing key compromise (no setup)** | **No** | FROSTR has no recovery mechanism after full compromise. The attacker has s. | This IS the NIP-41/Tack problem. FROSTR is irrelevant here. |
 | **Existing key compromise (with pre-rotation)** | **No** | Pre-rotation is our protocol's mechanism. FROSTR has nothing equivalent. | FROSTR can sign the migration event (as any signing method can). |
 | **Future key protection** | **Partially** | Threshold custody makes full compromise harder — attacker must breach t devices. | Once t shares are breached, FROSTR provides no protection. Our pre-rotation commitment fills this gap. |
 | **Device loss (key gone, not stolen)** | **Partially** | In 2-of-3, losing one device is non-fatal (use remaining 2 + backup). Share recovery primitives exist in `@vbyte/frost` but aren't exposed in bifrost. | Losing ≥ (n-t+1) devices = locked out. No protocol-level recovery beyond threshold reconstruction. |
@@ -598,7 +598,7 @@ Compromise severity →
   compromise)      old shares)      = attacker has
                                     npub forever)
   ─────────────────────────────────────────────────────────────────
-  Krousl N/A       Krousl N/A       Krousl works       Krousl works
+  Tack N/A       Tack N/A       Tack works       Tack works
   (no rotation     (no rotation     (pre-rotation +    (social migration
   needed)          needed)          migration to       + attestation)
                                     new npub)
@@ -618,31 +618,31 @@ The design principle holds: **build key rotation independently; ensure compatibi
 
 ## 13. Recommendation
 
-### Should Krousl incorporate FROSTR?
+### Should Tack incorporate FROSTR?
 
 **Acknowledge it as a complementary layer. Do not depend on it. Do not design around it.**
 
 ### Reasoning
 
-**FROSTR solves a different problem.** Krousl's core problem is identity continuity across key changes -- what happens after compromise. FROSTR's core contribution is making compromise less likely. These are related (prevention reduces the need for recovery) but distinct (recovery is still needed when prevention fails).
+**FROSTR solves a different problem.** Tack's core problem is identity continuity across key changes -- what happens after compromise. FROSTR's core contribution is making compromise less likely. These are related (prevention reduces the need for recovery) but distinct (recovery is still needed when prevention fails).
 
 **The relevant FROSTR features are partially built.** Share refresh primitives exist in `@vbyte/frost` but lack protocol coordination in bifrost. Dynamic membership and threshold changes remain unimplemented. The core signing flow works, but the identity management extensions are at various stages between "math exists" and "not started."
 
-**FROSTR adds complexity orthogonal to Krousl's scope.** 21+ repositories, multi-device coordination, nonce management, relay-based P2P communication. This complexity is justified for the key custody problem. It is not justified as a dependency for key rotation, which can be solved with simpler mechanisms (a signed migration event, a pre-committed key chain, social attestation).
+**FROSTR adds complexity orthogonal to Tack's scope.** 21+ repositories, multi-device coordination, nonce management, relay-based P2P communication. This complexity is justified for the key custody problem. It is not justified as a dependency for key rotation, which can be solved with simpler mechanisms (a signed migration event, a pre-committed key chain, social attestation).
 
 **Coupling would constrain adoption.** FROSTR has ~21 active users. If key rotation requires FROSTR, then users who do not want threshold signing (single-key users, NIP-46 users, hardware signer users) cannot rotate keys. The rotation mechanism must work for all signing setups.
 
 **FROSTR's adoption barriers are structural, not temporary.** The complexity cliff (no gradual onramp), multi-device coordination friction, NIP-46 bridge absence, and stale NIP-95 specification are not bugs that will be fixed in the next release. They reflect fundamental characteristics of threshold signing as a user-facing paradigm. FROSTR adoption may grow if the NIP-46 bridge ships (making threshold signing invisible to end users), but this is speculative.
 
-### Specific actions for Krousl
+### Specific actions for Tack
 
 1. **Design the key rotation protocol independently of FROSTR.** The rotation mechanism must work for single-key signing, NIP-46 remote signing, FROSTR threshold signing, or any future signing architecture. Do not couple the protocol to a specific custody model.
 
 2. **Ensure FROSTR compatibility.** Migration events are just Schnorr-signed Nostr events. FROSTR can sign them. Verify there are no edge cases (e.g., timing constraints that conflict with FROSTR's multi-round signing). This should be trivially compatible but is worth confirming.
 
-3. **Mention FROSTR in the design document as Layer 1.** The Krousl architecture should articulate the two-layer model (prevention via threshold custody + recovery via key migration). This frames the problem correctly and positions Krousl as the recovery layer, not the only layer.
+3. **Mention FROSTR in the design document as Layer 1.** The Tack architecture should articulate the two-layer model (prevention via threshold custody + recovery via key migration). This frames the problem correctly and positions Tack as the recovery layer, not the only layer.
 
-4. **Do not block on FROSTR milestones.** The key rotation problem is urgent: five NIP-41 proposals exist, none have been built. FROSTR's roadmap features (share refresh protocol, NIP-46 bridge, security audit) are independent tracks with independent timelines. Krousl should ship key rotation on its own schedule.
+4. **Do not block on FROSTR milestones.** The key rotation problem is urgent: five NIP-41 proposals exist, none have been built. FROSTR's roadmap features (share refresh protocol, NIP-46 bridge, security audit) are independent tracks with independent timelines. Tack should ship key rotation on its own schedule.
 
 5. **Acknowledge same-npub recovery as FROST's unique contribution.** The design document should clearly articulate that FROST threshold custody is the only mechanism enabling same-npub recovery after partial compromise. This strengthens the case for complementarity and may influence users' custody decisions.
 
@@ -654,7 +654,7 @@ The design principle holds: **build key rotation independently; ensure compatibi
 
 FROSTR is well-engineered software solving a real, important problem: key custody resilience. It has ~21 active users, 245 desktop downloads, and no external client integrations. It is not a substitute for key rotation. It does not address identity continuity after compromise. The share refresh primitives exist in the underlying library but lack protocol coordination.
 
-For Krousl: build key rotation. Let FROSTR be FROSTR. They compose well precisely because they are independent. A user who adopts both gets defense in depth. A user who adopts only one still gets meaningful protection. That is the right architecture.
+For Tack: build key rotation. Let FROSTR be FROSTR. They compose well precisely because they are independent. A user who adopts both gets defense in depth. A user who adopts only one still gets meaningful protection. That is the right architecture.
 
 ---
 

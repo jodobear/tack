@@ -1,6 +1,6 @@
 # NIP-41 Key Rotation Scenarios
 
-**Project**: Krousl — Key Rotation for Nostr
+**Project**: Tack — Key Rotation for Nostr
 **Spec**: `specs/nip-41-key-migration.md` (PR #829)
 **Implementation**: `prototype/`
 
@@ -89,10 +89,11 @@
 ### Scenario 7: Legitimate migration, no contest
 
 1. `kind:1777` is published
-2. 21-day dispute period passes with no competing claims
-3. Clients auto-update follow lists
+2. Client verifies the `kind:1040` OTS proof on the referenced `kind:1776` (Bitcoin confirmation)
+3. 21-day dispute period passes with no competing claims
+4. Both OTS verified AND dispute period expired → clients auto-update follow lists
 
-**Result**: Clean migration. This is the expected common case.
+**Result**: Clean migration. This is the expected common case. Note: acceptance requires **both** OTS verification and dispute period expiry — neither alone is sufficient.
 
 ### Scenario 8: Attacker tries to migrate (attacker has current key)
 
@@ -168,6 +169,7 @@ BUT:
 |---|---|---|
 | Event signatures | Nostr protocol (all clients) | — |
 | OTS timestamp validity | OTS library + Bitcoin blockchain | Relays |
+| OTS verification before acceptance | NIP-41 clients (`tick()` requires `otsVerified`) | Relays |
 | Whitelist → migration chain | NIP-41 clients | Non-NIP-41 clients, relays |
 | 21-day dispute period | NIP-41 clients | Relays, non-NIP-41 clients |
 | Competing migration resolution | NIP-41 clients | Relays |

@@ -59,6 +59,7 @@ describe("NIP-41 Scenarios", () => {
 
     expect(store.getIdentity(identityPubkey)?.migrationStatus).toBe("pending");
 
+    store.markOtsVerified(identityPubkey, whitelist.id); // PR#829: OTS verified
     await new Promise((r) => setTimeout(r, 150));
     const accepted = store.tick();
     expect(accepted).toContain(identityPubkey);
@@ -101,6 +102,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots);
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id));
 
+    store.markOtsVerified(identityPubkey, whitelist.id); // PR#829: OTS verified
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
 
@@ -214,6 +216,7 @@ describe("NIP-41 Scenarios", () => {
     // Attacker signs migration with the actual recovery key
     interpreter.handleEvent(createMigrationEvent(recoverySk, identityPubkey, whitelist.id, ots.id));
 
+    store.markOtsVerified(identityPubkey, whitelist.id); // PR#829: OTS verified
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     // Migration accepted — we can't distinguish attacker from real owner here
@@ -288,6 +291,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots1);
     interpreter.handleEvent(createMigrationEvent(skB, pkA, wl1.id, ots1.id));
 
+    store.markOtsVerified(pkA, wl1.id); // PR#829: OTS verified
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     expect(store.resolveIdentity(pkB)).toBe(pkA);
@@ -299,6 +303,7 @@ describe("NIP-41 Scenarios", () => {
     interpreter.handleEvent(ots2);
     interpreter.handleEvent(createMigrationEvent(skC, pkB, wl2.id, ots2.id));
 
+    store.markOtsVerified(pkB, wl2.id); // PR#829: OTS verified
     await new Promise((r) => setTimeout(r, 150));
     store.tick();
     // Full chain resolution: C → B → A

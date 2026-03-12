@@ -1,6 +1,6 @@
 # Key Generation and Derivation Tradeoffs
 
-**Project**: Krousl — Key Rotation for Nostr
+**Project**: Tack — Key Rotation for Nostr
 **Phase**: 2 (Architectural Design)
 **Date**: 2026-03-04
 **Related**: `docs/design/key-rotation-architecture.md` Section 5, discussion log Topic 8

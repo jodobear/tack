@@ -70,7 +70,8 @@ When users who follow the old pubkey see a `kind:1777` event they SHOULD:
 
 * check `kind:1776` and `kind:1777` event signatures
 * check `kind:1777`'s `pubkey` matches `kind:1776`'s `p` tag
-* check `kind:1777` is more than 21 days old
+* verify the `kind:1040` OTS proof for the referenced `kind:1776` is valid (confirmed on Bitcoin)
+* check `kind:1777` is more than 21 days old (counted from first-seen, not `created_at`)
 * check that no competing 1777 event exists pointing to an event with an older valid OTS proof
 
 After validating all these checks clients SHOULD replace the old pubkey in the user's follow list with the new one.

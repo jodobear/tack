@@ -5,6 +5,7 @@
 // Usage:
 //   bun run prepare-demo            # prepare 1 demo set
 //   bun run prepare-demo -- 5       # prepare 5 demo sets
+//   bun run prepare-demo -- 5 --delay 12   # 12s gap between OTS submissions (for race demos)
 
 import { existsSync, writeFileSync } from "node:fs";
 import { info, read } from "@lacrypta/typescript-opentimestamps";
@@ -30,7 +31,7 @@ function outputFile(n: number): string {
   return `demo-prepared-${n}.json`;
 }
 
-async function prepareOne(n: number, otsProvider: RealOTSProvider): Promise<void> {
+async function prepareOne(n: number, otsProvider: RealOTSProvider, delayMs: number): Promise<void> {
   const file = outputFile(n);
   if (existsSync(file)) {
     console.log(`   Skipping set ${n}: ${file} already exists`);
@@ -63,8 +64,9 @@ async function prepareOne(n: number, otsProvider: RealOTSProvider): Promise<void
   console.log("   OTS proof: PENDING");
   printCalendarUrls(legitimateProof);
 
-  // Wait 2 seconds to ensure distinct timestamps between legitimate and attacker
-  await new Promise((r) => setTimeout(r, 2000));
+  // Wait between OTS submissions to ensure distinct timestamps
+  console.log(`   Waiting ${delayMs / 1000}s between OTS submissions...`);
+  await new Promise((r) => setTimeout(r, delayMs));
 
   // Create attacker whitelist: Chuck → Evil-Chuck (signed with compromised identitySk)
   console.log("   Creating attacker whitelist (Chuck → Evil-Chuck)...");
@@ -126,14 +128,18 @@ async function prepareOne(n: number, otsProvider: RealOTSProvider): Promise<void
 }
 
 async function main() {
-  const count = Math.max(1, parseInt(process.argv[2] || "1", 10));
+  const args = process.argv.slice(2);
+  const delayIdx = args.indexOf("--delay");
+  const delayMs = delayIdx >= 0 ? parseInt(args[delayIdx + 1], 10) * 1000 : 2000;
+  const countArg = args.find((a) => !a.startsWith("--") && (delayIdx < 0 || args.indexOf(a) < delayIdx));
+  const count = Math.max(1, parseInt(countArg || "1", 10));
 
-  console.log(`=== NIP-41 Demo Preparation (${count} set${count > 1 ? "s" : ""}) ===`);
+  console.log(`=== NIP-41 Demo Preparation (${count} set${count > 1 ? "s" : ""}, ${delayMs / 1000}s OTS gap) ===`);
 
   const otsProvider = new RealOTSProvider();
 
   for (let i = 1; i <= count; i++) {
-    await prepareOne(i, otsProvider);
+    await prepareOne(i, otsProvider, delayMs);
   }
 
   console.log("\n=== Next Steps ===\n");

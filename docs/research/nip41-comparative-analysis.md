@@ -1,6 +1,6 @@
 # NIP-41 Comparative Analysis: Nostr Key Rotation Proposals
 
-**Project**: Krousl -- Key Rotation for Nostr
+**Project**: Tack -- Key Rotation for Nostr
 **Phase**: 1 (Research & Comparative Analysis)
 **Date**: 2026-03-04
 
@@ -354,7 +354,7 @@ There is a design space between "npub = identity" and "npub = current signing ke
 
 The honest framing: after full compromise, you cannot keep the same npub. You can keep your identity through a provable chain of npubs. The goal should be making that chain as seamless as possible for followers, not pretending the npub never changed.
 
-**Implications for Krousl:**
+**Implications for Tack:**
 - FROST threshold custody is the ONLY mechanism that enables same-npub recovery, and only for partial compromise.
 - This strengthens the case for FROSTR as a complementary prevention layer (see FROSTR evaluation).
 - For full compromise, the design should focus on making npub migration as frictionless as possible — minimizing follower churn, preserving event history linkage, and enabling rapid social verification.

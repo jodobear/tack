@@ -6,7 +6,7 @@ Implementation of [NIP-41](../specs/nip-41-key-migration.md) — pre-rotation ke
 
 ```bash
 bun install
-bun test          # 43 tests covering all 14 scenarios
+bun test          # 48 tests covering all 14 scenarios
 ```
 
 ## Components
@@ -17,8 +17,12 @@ bun test          # 43 tests covering all 14 scenarios
 - `ots.ts` — `createOTSAttestation` (kind:1040), `MockOTSProvider`, `OTSProvider` interface
 - `ots-real.ts` — `RealOTSProvider` using OpenTimestamps calendar servers
 - `verify.ts` — `verifyMigration`, `resolveCompetingMigrations`
-- `client/state.ts` — `IdentityStore` state machine (profiles, whitelists, migrations, dispute periods)
+- `client/state.ts` — `IdentityStore` state machine (profiles, whitelists, migrations, dispute periods, OTS verification)
 - `client/interpreter.ts` — `EventInterpreter` (parses Nostr events → IdentityStore calls)
+
+**Acceptance requires two independent gates** (PR#829 compliance):
+1. OTS proof verified against Bitcoin (`otsVerified: true`)
+2. Dispute period expired (`firstSeenAt + disputePeriodMs ≤ now`)
 
 ### CLI Client (`client.ts`)
 
@@ -30,6 +34,18 @@ bun run client <hex-pubkey> ...   # watch specific identities
 ```
 
 Features: competing migration detection, OTS resolution, 42s dispute period, kind:1777 rebroadcast (Scenario 11), graceful shutdown with state dump.
+
+### Web Demo (`web/index.html`)
+
+Scenario-guided presentation tool for live demos:
+
+```bash
+bun run web                       # start server on :3041
+```
+
+6 scenarios: Happy Migration, Attacker Defeated, Attacker Wins, Withholding Defense, Chain Migration (A→B→C), Free Play. Each scenario has step-by-step narration with manual action buttons. Event cards show full structure with njump verification links. Persistent quick post bar for kind:1 identity continuity demos.
+
+Requires pre-prepared demo sets (see `prepare-demo` below).
 
 ### Demo (`demo.ts`)
 
